@@ -15,7 +15,7 @@ A virtual full-cycle software development team. The customer hands the Terms of 
 1. The customer communicates only with `team-lead`.
 2. Subagents never address the customer directly.
 3. Questions to the customer are delivered by the team-lead via the `question` tool.
-4. The team-lead delegates via the `task` tool (`subagent_type` = agent name).
+4. The team-lead delegates via the `subagent` tool (`agent` = agent name). The call is background: it returns the child session's `sessionID` immediately, and the subagent's reply arrives as a `<subagent>` message.
 5. No direct `subagent → subagent` calls.
 6. The `development → review → security → testing` cycle is routed by the team-lead.
 7. A subagent does not modify other agents' artifacts or areas of responsibility.
@@ -27,7 +27,7 @@ A task touching authentication, authorization, user data, secrets/credentials, p
 
 ## 4. Tool matrix (least privilege)
 
-The frontmatter `tools:` block of each `.opencode/agent/<role>.md` is the single source of truth; do not duplicate it in `opencode.json`. `question` and `team_checkpoint` belong to `team-lead` only and are disabled in all subagents. `bash` is role-scoped. Tool availability is checked at runtime and is not stored in `state.json`.
+The frontmatter `permissions` list of each `.opencode/agent/<role>.md` is the single source of truth; do not duplicate it in `opencode.json`. The matrix expresses denials (deny rules layered over the V2 base policy of "everything not denied is allowed"). `question` and `team_checkpoint` belong to `team-lead` only; every subagent also denies `question`, `team_checkpoint`, and `subagent` (nested delegation is forbidden). `shell` is role-scoped. Tool availability is checked at runtime and is not stored in `state.json`.
 
 ## 5. Request types and pipelines
 
@@ -89,11 +89,11 @@ Every inter-agent handoff is an artifact with a schema: task brief, subagent rep
 
 ## 14. Global constraints
 
-- **Tool matrix**: least privilege mandatory; frontmatter `tools:` is the single source of truth (§4).
+- **Tool matrix**: least privilege mandatory; the frontmatter `permissions` list is the single source of truth (§4).
 - **Security gate**: as in §3; disabling security allowed only in custom-flow with explicit recorded risk acceptance.
 - **Languages**: prompts, artifacts, communication, identifiers, comments in English; autotests use the project test framework; Python/pytest default for greenfield.
 - **Security rules**: secrets only via environment variables and `.env.example`; no customer data to external services without necessity; never send secrets, credentials, personal data, or customer code to external MCP servers or websites; findings concrete, actionable, severity-graded.
-- **External information and MCP**: local sources first; then `context7` for library/framework/SDK/API docs, `fetch` for known URLs, `ddg-search` for discovery; `webfetch` is a fallback only where `fetch` is allowed. Cite every source (title, URL, access date, claim), record the tool used and any fallback, do not invent URLs or versions, and do not bypass the matrix with `bash`/`curl`/`wget`. `security` and other roles without external tools route questions through `researcher`. MCP server availability is checked at runtime, never persisted in `state.json`.
+- **External information and MCP**: local sources first; then `context7` for library/framework/SDK/API docs, `fetch` for known URLs, `ddg-search` for discovery; `webfetch` is a fallback only where `fetch` is allowed. Cite every source (title, URL, access date, claim), record the tool used and any fallback, do not invent URLs or versions, and do not bypass the matrix with `shell`/`curl`/`wget`. `security` and other roles without external tools route questions through `researcher`. MCP server availability is checked at runtime, never persisted in `state.json`.
 - **Token accounting**: the team-tokens plugin maintains `tokens.log`; agents never edit it; `/team-tokens-used` shows statistics.
 - **Orchestration constraints** (iteration limits, parallelism ≤3, learnings, cleanup, git policy, heartbeat, subagent failure protocol, conflict resolution priority): → `.opencode/agent/team-lead.md`, section "Global constraints (orchestration)".
 
@@ -101,7 +101,7 @@ Every inter-agent handoff is an artifact with a schema: task brief, subagent rep
 
 ### 15.1. Task brief and launch notifications
 
-→ Orchestration part: `.opencode/agent/team-lead.md`, sections "Task brief" and "Launch notifications". A subagent receives the brief in the `task` call and replies per the REPLY CONTRACT in its own file header.
+→ Orchestration part: `.opencode/agent/team-lead.md`, sections "Task brief" and "Launch notifications". A subagent receives the brief in the `subagent` call prompt and replies per the REPLY CONTRACT in its own file header.
 
 ### 15.2. Subagent reply format
 

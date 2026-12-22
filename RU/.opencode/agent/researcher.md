@@ -1,21 +1,11 @@
 ---
-name: researcher
 description: Агент внешних знаний. Исследует официальную документацию, лучшие практики и документацию библиотек — всегда с проверенными источниками и цитатами. Вызывать, когда команде нужна авторитетная внешняя информация, которую не может дать кодовая база.
 mode: subagent
-tools:
-  read: true
-  list: true
-  glob: true
-  grep: true
-  write: true
-  edit: true
-  "context7_*": true
-  "fetch_*": true
-  "ddg-search_*": true
-  webfetch: true
-  bash: false
-  task: false
-  question: false
+permissions:
+  - { action: shell, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: researcher

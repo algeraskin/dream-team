@@ -13,7 +13,7 @@
 
 Контроль контекста субагентов (context guard):
 
-1. Новый §5.23: плагин team-compact проверяет заполнение контекста субагентских сессий после каждого завершённого assistant-сообщения и при достижении порога запрашивает компакцию с `auto: true` (субагент продолжает работу со сводки). Сессия тимлида guard'ом не контролируется — её компактят контрольные точки шагов (§3.5, §5.21).
+1. Новый §5.23: плагин team-compact проверяет заполнение контекста субагентских сессий после каждого завершённого шага ассистента и при достижении порога запрашивает компакцию (субагент продолжает работу со сводки). Сессия тимлида guard'ом не контролируется — её компактят контрольные точки шагов (§3.5, §5.21).
 2. Новые настройки: `settings.context_guard` (`{enabled, threshold_pct, min_interval_min}`, по умолчанию `{true, 60, 3}`), задаются в `/team-setup` (шаг 12).
 3. Новые события в `compaction.log`: `context_guard_compact_requested`, `context_guard_compact_failed`, `context_guard_skipped`.
 4. Новые критерии приёмки 73–76 (§13).
@@ -136,7 +136,7 @@
 1. Заказчик общается только с `team-lead`.
 2. Субагенты никогда не обращаются к заказчику напрямую.
 3. Вопросы формулируются в ответе/артефакте и доставляются заказчику тимлидом через инструмент `question`.
-4. Тимлид делегирует задачи субагентам через инструмент `task` (`subagent_type` = имя агента).
+4. Тимлид делегирует задачи субагентам через инструмент `subagent` (`agent` = имя агента). Вызов фоновый: он немедленно возвращает `sessionID` дочерней сессии, а ответ субагента приходит тимлиду сообщением `<subagent>`.
 5. Прямых вызовов `субагент → субагент` нет.
 6. Цикл `development → review → security → testing` маршрутизируется тимлидом.
 7. Субагент не изменяет артефакты и зоны ответственности других агентов.
@@ -163,32 +163,32 @@ JSON-двойник контракта с `"security_sensitive": true` план�
 
 ## 2.1. Матрица инструментов (наименьшие привилегии)
 
-Блок frontmatter `tools:` каждого файла `.opencode/agent/<role>.md` — единственный источник истины. Не дублируйте его в `opencode.json`.
+Список `permissions` во фронтматтере каждого файла `.opencode/agent/<role>.md` — единственный источник истины. Не дублируйте его в `opencode.json`. Файл с `permissions` читается OpenCode как V2; правила агента дописываются после встроенной базовой политики V2 (по умолчанию всё разрешено, чтение `.env` — с запросом), и выигрывает последнее совпавшее правило, поэтому матрица выражается deny-правилами поверх базовой политики.
 
-| Агент | Разрешено | Запрещено |
+| Агент | Разрешено (базовая политика V2; deny только где указано) | Запрещено (deny во `permissions`) |
 |---|---|---|
-| `team-lead` | `task`, `question`, `todowrite`, `todoread`, `read`, `grep`, `glob`, `list`, `write`, `edit`, `bash` для git- и сервисных команд, `team_checkpoint` | `webfetch`, MCP `context7`/`fetch`/`ddg-search`, `lsp` |
-| `analyst` | `read`, `list`, `glob`, `grep`, `lsp`, `write`, `edit` | `bash`, `task`, `question`, `webfetch`, внешние MCP-инструменты |
-| `architect` | `read`, `list`, `glob`, `grep`, `lsp`, `write`, `edit`, MCP `context7`/`fetch`/`ddg-search`, `webfetch` (fallback) | `bash`, `task`, `question` |
-| `scout` | `read`, `list`, `glob`, `grep`, `write`, `edit` | `bash`, `webfetch`, внешние MCP-инструменты, `task`, `question` |
-| `researcher` | `read`, `list`, `glob`, `grep`, MCP `context7`/`fetch`/`ddg-search`, `webfetch` (fallback), `write`, `edit` | `bash`, `task`, `question` |
-| `backend-dev`, `frontend-dev` | `bash`, `read`, `write`, `edit`, `list`, `glob`, `grep`, `lsp`, MCP `context7`/`fetch`/`ddg-search`, `webfetch` (fallback) | `task`, `question` |
-| `code-reviewer` | `read`, `list`, `glob`, `grep`, `lsp`, `write`, `edit`, `bash` только для тестов/сборки | `task`, `question`, `webfetch`, внешние MCP-инструменты |
-| `security` | `read`, `list`, `glob`, `grep`, `lsp`, `write`, `edit` | `bash`, `task`, `question`, `webfetch`, внешние MCP-инструменты |
-| `tester` | `bash`, `read`, `write`, `edit`, `list`, `glob`, `grep`, `lsp` | `task`, `question`, `webfetch`, внешние MCP-инструменты |
-| `integrator` | `bash`, `read`, `write`, `edit`, `list`, `glob`, `grep` | `task`, `question`, `webfetch`, внешние MCP-инструменты |
-| `devops` | `bash`, `read`, `write`, `edit`, `list`, `glob`, `grep`, MCP `fetch`/`ddg-search`, `webfetch` (fallback) | `task`, `question`, MCP `context7`, если явно не включён |
+| `team-lead` | `subagent`, `question`, `read`, `grep`, `glob`, `write`/`edit`, `shell` для git- и сервисных команд, `team_checkpoint` | `webfetch`, MCP `context7_*`/`fetch_*`/`ddg-search_*` |
+| `analyst` | `read`, `glob`, `grep`, `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint`, `webfetch`, внешние MCP-инструменты |
+| `architect` | `read`, `glob`, `grep`, `write`/`edit`, MCP `context7_*`/`fetch_*`/`ddg-search_*`, `webfetch` (fallback) | `shell`, `subagent`, `question`, `team_checkpoint` |
+| `scout` | `read`, `glob`, `grep`, `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint`, `webfetch`, внешние MCP-инструменты |
+| `researcher` | `read`, `glob`, `grep`, MCP `context7_*`/`fetch_*`/`ddg-search_*`, `webfetch` (fallback), `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint` |
+| `backend-dev`, `frontend-dev` | `shell`, `read`, `write`/`edit`, `glob`, `grep`, MCP `context7_*`/`fetch_*`/`ddg-search_*`, `webfetch` (fallback) | `subagent`, `question`, `team_checkpoint` |
+| `code-reviewer` | `read`, `glob`, `grep`, `write`/`edit`, `shell` только для тестов/сборки | `subagent`, `question`, `team_checkpoint`, `webfetch`, внешние MCP-инструменты |
+| `security` | `read`, `glob`, `grep`, `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint`, `webfetch`, внешние MCP-инструменты |
+| `tester` | `shell`, `read`, `write`/`edit`, `glob`, `grep` | `subagent`, `question`, `team_checkpoint`, `webfetch`, внешние MCP-инструменты |
+| `integrator` | `shell`, `read`, `write`/`edit`, `glob`, `grep` | `subagent`, `question`, `team_checkpoint`, `webfetch`, внешние MCP-инструменты |
+| `devops` | `shell`, `read`, `write`/`edit`, `glob`, `grep`, MCP `fetch_*`/`ddg-search_*`, `webfetch` (fallback) | `subagent`, `question`, `team_checkpoint`, MCP `context7_*` |
 
 Примечания:
 
-1. Ограничение платформы: в opencode ≥ 1.19 `write`, `edit` и `patch` используют одно правило разрешений, поэтому ролям, создающим артефакты, выдаются и `write`, и `edit`.
+1. В V2 действия `edit` покрывает запись файлов целиком (инструменты `write`, `edit`, `patch` используют одно правило с ресурсом-путём), поэтому отдельного правила для `write` не требуется.
 2. Запрет на перезапись артефактов других ролей и предыдущих версий `-v<N>` обеспечивается правилами устава, а не набором инструментов.
-3. `question` принадлежит только `team-lead` и явно отключён у субагентов. `team_checkpoint` (инструмент контрольных точек шага, предоставляемый плагином team-compact) также принадлежит только `team-lead`.
-4. `bash` ограничен по роли:
-   - `code-reviewer`: только тесты/сборка; модификация файлов через bash запрещена;
+3. `question` принадлежит только `team-lead`. `team_checkpoint` (инструмент контрольных точек шага, предоставляемый плагином team-compact) также принадлежит только `team-lead`. Все субагенты запрещают (deny) `question`, `team_checkpoint` и `subagent` во `permissions` — вложенное делегирование запрещено. Страховка на уровне рантайма: `opencode.json` фиксирует `experimental.subagent_depth: 1` (дефолт V2 — 2).
+4. `shell` ограничен по роли:
+   - `code-reviewer`: только тесты/сборка; модификация файлов через shell запрещена;
    - `team-lead`: только git- и сервисные команды.
-5. MCP-инструменты именуются `<server>_<tool>` и входят в матрицу наименьших привилегий. Роли без внешнего доступа должны явно отключать `context7_*`, `fetch_*` и `ddg-search_*` в frontmatter; глобально настроенный MCP-сервер не должен протекать в них.
-6. `webfetch` — fallback для ролей, которым разрешён `fetch`. Использовать его только когда предпочтительный MCP-инструмент недоступен; никогда не предпочитать его доступному MCP-инструменту. Внешний сетевой доступ для исследования запрещено выполнять через `bash`/`curl`/`wget`.
+5. MCP-инструменты именуются `<server>_<tool>` (wildcard по действию: `context7_*`, `fetch_*`, `ddg-search_*`) и входят в матрицу наименьших привилегий. Роли без внешнего доступа должны запрещать `context7_*`, `fetch_*` и `ddg-search_*` в `permissions`; глобально настроенный MCP-сервер не должен протекать в них.
+6. `webfetch` — fallback для ролей, которым разрешён `fetch`. Использовать его только когда предпочтительный MCP-инструмент недоступен; никогда не предпочитать его доступному MCP-инструменту. Внешний сетевой доступ для исследования запрещено выполнять через `shell`/`curl`/`wget`.
 7. Доступность инструментов проверяется агентом во время выполнения. Не хранить доступность MCP в `state.json` и не проверять MCP-серверы в `/team-setup`.
 
 ---
@@ -218,13 +218,13 @@ JSON-двойник контракта с `"security_sensitive": true` план�
 | 1. Принятие ТЗ | Зафиксировать ТЗ и подтвердить понимание | `00-requirements/00-tor.md` |
 | 2. Уточнение | Вопросы заказчику; варианты решения с плюсами/минусами | `00-requirements/01-clarifications.md`, `02-final-requirements.md` |
 | 2b. Настройка flow | Только для `custom-flow`: согласование включения/отключения этапов и уточнений | `state.json → flow`, при необходимости `00-requirements/03-flow-v<N>.md` |
-| 3. Анализ | `task → analyst`: пул требований в стиле PRD, FR/NFR, потоки, user-сценарии, UI, сценарии тестирования, открытые вопросы | `01-analysis/` |
-| 4. Архитектура | `task → architect`: тестируемый дизайн системы, стек, интерфейсы, режимы отказов, контракты с отдельными JSON-двойниками | `02-architecture/`, `03-plan/contracts/T<N>.md + T<N>.json`, если уже созданы |
+| 3. Анализ | `subagent → analyst`: пул требований в стиле PRD, FR/NFR, потоки, user-сценарии, UI, сценарии тестирования, открытые вопросы | `01-analysis/` |
+| 4. Архитектура | `subagent → architect`: тестируемый дизайн системы, стек, интерфейсы, режимы отказов, контракты с отдельными JSON-двойниками | `02-architecture/`, `03-plan/contracts/T<N>.md + T<N>.json`, если уже созданы |
 | 5. Декомпозиция | Атомарные задачи, порядок зависимостей, параллельные группы, контракты с валидными JSON-двойниками | `03-plan/00-decomposition.md`, `01-tasks.md`, `02-schedule.md`, `contracts/T<N>.md`, `contracts/T<N>.json` |
 | 6. Разработка | Параллельные группы до 3 задач; код → ревью → security при срабатывании → доработка → изолированное тестирование | `04-development/task-T<N>/report-v<N>.md`, `test-scenarios.md`, `05-review/T<N>-review-v<N>.md` |
-| 7. Интеграция | `task → integrator` собирает общее решение | `06-integration/integration-report-v<N>.md` |
-| 8. Ревью общего решения | `task → code-reviewer`; security при необходимости; blocker/major → доработка | `05-review/final-review-v<N>.md` |
-| 9. Финальное тестирование | Зафиксировать решение по регрессии; `task → tester` с `SCOPE`; матрица трассируемости; critical/high → доработка | `07-testing/<scope>-report-v<N>.md` |
+| 7. Интеграция | `subagent → integrator` собирает общее решение | `06-integration/integration-report-v<N>.md` |
+| 8. Ревью общего решения | `subagent → code-reviewer`; security при необходимости; blocker/major → доработка | `05-review/final-review-v<N>.md` |
+| 9. Финальное тестирование | Зафиксировать решение по регрессии; `subagent → tester` с `SCOPE`; матрица трассируемости; critical/high → доработка | `07-testing/<scope>-report-v<N>.md` |
 | 10. Поставка | Приёмка заказчиком, финальный отчёт, очистка | `08-delivery/00-final-report.md` |
 
 Контрольные точки: каждый завершённый шаг заканчивается контрольной точкой по §3.5 (фиксируется после обновления `state.json`).
@@ -361,7 +361,7 @@ Requested decision:
 
 Поведение по `settings.compact_policy`:
 
-- `plugin` (по умолчанию): плагин team-compact компактит сессию на `session.idle` (см. §5.21) и подмешивает снимок `state.json` в сводку компакции. При `after_compaction_auto: true` конвейер продолжается автоматически; первое действие после компакции — перечитать `state.json`. При `after_compaction_auto: false` тимлид ждёт заказчика.
+- `plugin` (по умолчанию): плагин team-compact компактит сессию на `session.idle` (см. §5.21) и подмешивает снимок `state.json` в сводку компакции. При `after_compaction_auto: true` конвейер продолжается автоматически: после компакции плагин ставит в очередь промпт `[AUTO-CONTINUE] …` (служебный сигнал продолжения, не сообщение заказчика); первое действие тимлида после компакции — перечитать `state.json`. При `after_compaction_auto: false` тимлид ждёт заказчика.
 - `prompt`: инструмент возвращает ручную инструкцию; тимлид публикует строку `[COMPACT]` (§6.4) и просит заказчика компактить (ctrl+x c / Compact session), затем продолжает только после этого, сначала перечитав `state.json`. `after_compaction_auto` к ручной компакции неприменим.
 
 Компакция субагентских сессий контрольными точками не управляется: за заполнением их контекста следит context guard плагина team-compact (§5.23); агентам ничего делать для этого не нужно.
@@ -395,7 +395,8 @@ team-workspace/<slug>/
 ├── tokens.log          журнал расхода токенов, пишет плагин, читают агенты
 ├── compaction.log      журнал компакций (JSONL), пишет плагин team-compact, читают агенты;
 │                       события: checkpoint, summarize_requested, summarize_failed, skipped,
-│                       compacted, context_guard_compact_requested, context_guard_compact_failed,
+│                       compacted, compaction_failed, auto_continue_queued, auto_continue_failed,
+│                       context_guard_compact_requested, context_guard_compact_failed,
 │                       context_guard_skipped
 └── .compact-pending.json  транзиентный маркер контрольной точки, создаётся и поглощается плагином team-compact
 ```
@@ -723,9 +724,9 @@ Evidence: <commands, test results, when applicable>
 ### 5.3. Матрица инструментов
 
 - Наименьшие привилегии обязательны.
-- Блок frontmatter `tools:` — единственный источник истины.
+- Список `permissions` во фронтматтере — единственный источник истины.
 - Файлы агентов могут сужать применимые разрешения или правила, но не ослаблять обязательные ограничения устава.
-- MCP-инструменты (`context7_*`, `fetch_*`, `ddg-search_*`) перечисляются явно в том же блоке. Роль без внешнего доступа устанавливает их в `false`.
+- MCP-инструменты (`context7_*`, `fetch_*`, `ddg-search_*`) запрещаются явно в том же списке. Роль без внешнего доступа задаёт для них deny-правило.
 - `webfetch` разрешён только там, где разрешён `fetch`, и только как fallback.
 - Доступность инструментов проверяется во время выполнения; доступность MCP не сохраняется в `state.json`.
 
@@ -908,10 +909,11 @@ security → code-reviewer → tester → architect → unresolvable → custome
 
 - После каждого завершённого шага пайплайна (§3.5) тимлид вызывает `team_checkpoint` последним действием хода, после обновления `state.json`.
 - Плагин team-compact поглощает маркер контрольной точки на `session.idle`:
-  - запрашивает компакцию сессии через summarize-API opencode с `auto = settings.after_compaction_auto`;
-  - подмешивает детерминированный снимок `state.json` (project, request_type, phase, step, iterations, git, шлюзы качества, таблица задач, вопрос заказчику, незавершённая контрольная точка) в промпт компакции через хук `experimental.session.compacting`;
-  - добавляет одну JSONL-запись в `compaction.log` на каждое событие (`checkpoint`, `summarize_requested`, `summarize_failed`, `skipped`, `compacted`, а также события context guard'а — §5.23).
-- Модель для компакции берётся из последнего assistant-сообщения сессии с откатом на `models.json → team-lead`.
+  - запрашивает компакцию сессии (`ctx.session.compact`; OpenCode V2 выполняет её на ближайшей границе шага);
+  - подмешивает детерминированный снимок `state.json` (project, request_type, phase, step, iterations, git, шлюзы качества, таблица задач, вопрос заказчику, незавершённая контрольная точка) в промпт компакции через compaction-хук плагина (дополнение транскрипта перед суммаризацией);
+  - при `after_compaction_auto: true` после успешной компакции ставит в очередь промпт `[AUTO-CONTINUE] phase=... step=...` (metadata `source: team-compact, kind: auto_continue`) — служебный сигнал продолжения конвейера, не сообщение заказчика;
+  - добавляет одну JSONL-запись в `compaction.log` на каждое событие (`checkpoint`, `summarize_requested`, `summarize_failed`, `skipped`, `compacted`, `compaction_failed`, `auto_continue_queued`, `auto_continue_failed`, а также события context guard'а — §5.23).
+- Модель для компакции выбирает OpenCode V2 самостоятельно.
 - Маркер контрольной точки поглощается только главной сессией; сессии субагентов компакцию не запускают (их контекст контролирует context guard — §5.23). Устаревший маркер (старше 15 минут) или `phase: done` очищает маркер без компакции.
 - При `compact_policy: prompt` плагин ничего не компактит: тимлид публикует `[COMPACT]`, заказчик компактит вручную (ctrl+x c); снимок `state.json` при этом всё равно подмешивается в любую ручную компакцию.
 - `tokens.log` и `compaction.log` — read-only для агентов; `.compact-pending.json` транзиентный и агентами не редактируется.
@@ -936,7 +938,7 @@ security → code-reviewer → tester → architect → unresolvable → custome
 - `context7` — не универсальный поисковик; для не-библиотечных страниц использовать `fetch`/`ddg-search`.
 - Не использовать внешние источники для расширения области задачи; только для подтверждения контрактного поведения.
 - Никогда не отправлять секреты, учётные данные, персональные данные или код заказчика во внешние сервисы.
-- Не обходить матрицу инструментов через `bash`, `curl` или `wget` для исследований.
+- Не обходить матрицу инструментов через `shell`, `curl` или `wget` для исследований.
 - `security` и все остальные роли без внешних инструментов маршрутизируют внешние вопросы через тимлида к `researcher`.
 
 ### 5.23. Контроль контекста субагентов (context guard)
@@ -945,10 +947,10 @@ security → code-reviewer → tester → architect → unresolvable → custome
 
 Механика:
 
-1. После каждого завершённого assistant-сообщения сессии субагента (событие `message.updated` с финальным использованием токенов) плагин вычисляет заполнение контекста: `input + cache.read + cache.write + output + reasoning` последнего сообщения.
-2. Лимит контекста модели берётся из реестра провайдеров opencode (`limit.context`, models.dev) по `providerID/modelID` сообщения и кэшируется. Неизвестный лимит — guard пропускает сессию с событием `context_guard_skipped` (`reason: unknown_context_limit`).
+1. После каждого завершённого шага ассистента сессии субагента (события `session.step.ended`/`session.step.failed` с использованием токенов) плагин вычисляет заполнение контекста: `input + cache.read + cache.write + output + reasoning` последнего шага.
+2. Лимит контекста модели берётся из реестра моделей opencode (`ctx.model.get(...).limit.context`, models.dev) по `providerID/modelID` шага и кэшируется. Неизвестный лимит — guard пропускает сессию с событием `context_guard_skipped` (`reason: unknown_context_limit`).
 3. Проверки троттлятся: не чаще одного раза в `settings.context_guard.min_interval_min` (по умолчанию 3 минуты) на сессию.
-4. При заполнении ≥ `settings.context_guard.threshold_pct` (по умолчанию 60%) плагин запрашивает компакцию через summarize-API opencode с `auto: true` — субагент продолжает работу со сводки. Одна повторная попытка через 1 секунду при ошибке.
+4. При заполнении ≥ `settings.context_guard.threshold_pct` (по умолчанию 60%) плагин запрашивает компакцию сессии субагента (`ctx.session.compact`; V2 выполняет её на ближайшей границе шага, после чего цикл субагента продолжается сам со сводки). Одна повторная попытка через 1 секунду при ошибке.
 5. Guard действует только на субагентские сессии (роль не `team-lead`/`primary`), только при активном пайплайне (`phase ≠ done`) и только при `settings.context_guard.enabled: true`.
 6. Guard не конкурирует с контрольными точками: при незавершённом маркере `.compact-pending.json` проверка пропускается; параллельные компакции одной сессии исключены общим набором занятых сессий плагина.
 
@@ -1161,7 +1163,7 @@ learnings:
 
 ### 6.4. Уведомления о запусках
 
-Перед каждым вызовом `task`, включая перезапуски, тимлид уведомляет заказчика.
+Перед каждым вызовом `subagent`, включая перезапуски, тимлид уведомляет заказчика. Вызов `subagent` фоновый: он немедленно возвращает `sessionID` дочерней сессии, а ответ субагента приходит тимлиду сообщением `<subagent>`; `[RESULT]` публикуется после обработки этого сообщения.
 
 В `launch_mode: auto` уведомление — однострочный дайджест:
 
@@ -1181,7 +1183,7 @@ learnings:
 [COMPACT] phase=<phase> step=<step> policy=<plugin|prompt> auto=<true|false> next=<следующее действие одной строкой или N/A>
 ```
 
-При `policy=plugin` тимлид добавляет, что сессия будет скомпакчена автоматически по завершении хода; при `policy=prompt` — просит заказчика компактить вручную (ctrl+x c) и завершает ход.
+При `policy=plugin` тимлид добавляет, что сессия будет скомпакчена автоматически по завершении хода; при `policy=prompt` — просит заказчика компактить вручную (ctrl+x c) и завершает ход. При `after_compaction_auto: true` после автоматической компакции контрольной точки плагин team-compact ставит в очередь промпт `[AUTO-CONTINUE] phase=... step=...` (metadata `source: team-compact, kind: auto_continue`): это служебный сигнал продолжения конвейера, а не сообщение заказчика — тимлид перечитывает state.json и продолжает с зафиксированного шага, не отвечая на него как на запрос.
 
 Полный промпт задачи и полный ответ показываются только в:
 
@@ -1536,7 +1538,7 @@ Skills:
 
 Исполнение:
 
-- Использовать `list`, `glob`, `grep`, `read`.
+- Использовать `glob`, `grep`, `read`.
 - Помечать: найдено / не найдено / не существует.
 
 Правила:
@@ -1766,7 +1768,7 @@ Skills:
    - требования;
    - архитектура;
    - KISS/DRY/SOLID.
-2. Запуск тестов и сборки, используя bash только для тестов/сборки.
+2. Запуск тестов и сборки, используя shell только для тестов/сборки.
 3. Повторный запуск команд из секции исполняемой обратной связи отчёта разработчика.
 4. Базовые проверки безопасности.
 5. Типовой список дефектов:
@@ -2301,7 +2303,7 @@ Skills:
 1. Назначение и языковая политика.
 2. Состав ролей (team-lead primary + 11 субагентов).
 3. Правила взаимодействия (инварианты): заказчик ↔ только team-lead; `question`/`task` принадлежат team-lead; никаких прямых вызовов субагентов; шлюз безопасности.
-4. Принцип матрицы инструментов (least privilege; frontmatter `tools:` — единственный источник истины).
+4. Принцип матрицы инструментов (least privilege; список `permissions` во фронтматтере — единственный источник истины).
 5. Указатели на оркестрационные секции (§5–8, §10, §12, §15.1, §15.4–15.6, §16) → `.opencode/agent/team-lead.md` или профильные файлы агентов.
 6. Правила артефактов §9 целиком: markdown; `-v<N>`; шаблон шапки; `Related to`/`Depends on`/`Evidence`; двухфайловый контракт `T<N>.md` + `T<N>.json`.
 7. §11 (инвариантная часть): двухфайловый контракт, обязательные поля двойника, `NEED_INPUT` при отсутствующем/невалидном двойнике, дословное цитирование критериев приёмки.
@@ -2509,7 +2511,7 @@ deploy.sh /path/to/project
 72. После акцепта delivery team-lead удаляет каталог `tmp`.
 73. Context guard плагина team-compact контролирует только субагентские сессии; сессия тимлида компактится контрольными точками шагов.
 74. Проверка контекста субагента выполняется не чаще одного раза в `settings.context_guard.min_interval_min` минут; по умолчанию 3.
-75. Компакция субагента запускается при заполнении контекста ≥ `settings.context_guard.threshold_pct` (по умолчанию 60%) с `auto: true`.
+75. Компакция субагента запускается при заполнении контекста ≥ `settings.context_guard.threshold_pct` (по умолчанию 60%); после неё цикл субагента продолжается сам со сводки.
 76. События guard'а (`context_guard_compact_requested`, `context_guard_compact_failed`, `context_guard_skipped`) записываются в `compaction.log` только плагином; агенты лог не редактируют.
 ## Приложение A. Обязательный скелет роли и блоки промптов
 

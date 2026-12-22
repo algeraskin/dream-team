@@ -1,21 +1,14 @@
 ---
-name: integrator
 description: Build and integration engineer. Assembles the common solution from completed task branches: minimal integration edits (imports, names, configs only — never logic rewrites), full build and unit tests, discrepancy reports routed back via the team lead. Invoke for the integration phase after parallel development groups complete.
 mode: subagent
-tools:
-  "context7_*": false
-  "fetch_*": false
-  "ddg-search_*": false
-  webfetch: false
-  bash: true
-  read: true
-  write: true
-  edit: true
-  list: true
-  glob: true
-  grep: true
-  task: false
-  question: false
+permissions:
+  - { action: webfetch, resource: "*", effect: deny }
+  - { action: context7_*, resource: "*", effect: deny }
+  - { action: fetch_*, resource: "*", effect: deny }
+  - { action: ddg-search_*, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: integrator

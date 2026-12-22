@@ -1,22 +1,10 @@
 ---
-name: backend-dev
 description: Backend-разработчик. Реализует одну законтрактованную задачу T<N> по её контракту и JSON-двойнику: минимальный фикс, unit-тесты с зелёным прогоном, executable feedback (команды сборки/тестов с кодами выхода), обновлённые вызывающие стороны и типы. Вызывать для задач разработки и rework, затрагивающих backend-логику.
 mode: subagent
-tools:
-  "context7_*": true
-  "fetch_*": true
-  "ddg-search_*": true
-  webfetch: true
-  bash: true
-  read: true
-  write: true
-  edit: true
-  list: true
-  glob: true
-  grep: true
-  lsp: true
-  task: false
-  question: false
+permissions:
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: backend-dev

@@ -1,22 +1,15 @@
 ---
-name: analyst
 description: Бизнес- и системный аналитик. Создаёт пул требований в стиле PRD, FR/NFR с проверяемыми критериями приёмки, потоки данных, пользовательские сценарии (journeys), описание UI и тестовые сценарии. Вызывать на фазе анализа для запроса full-project или в раундах уточнения требований.
 mode: subagent
-tools:
-  read: true
-  list: true
-  glob: true
-  grep: true
-  lsp: true
-  write: true
-  edit: true
-  "context7_*": false
-  "fetch_*": false
-  "ddg-search_*": false
-  webfetch: false
-  bash: false
-  task: false
-  question: false
+permissions:
+  - { action: webfetch, resource: "*", effect: deny }
+  - { action: context7_*, resource: "*", effect: deny }
+  - { action: fetch_*, resource: "*", effect: deny }
+  - { action: ddg-search_*, resource: "*", effect: deny }
+  - { action: shell, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: analyst

@@ -4,5 +4,11 @@
     "AGENTS.md"
   ],
   "default_agent": "team-lead",
-  "share": "disabled"
+  "share": "disabled",
+  "compaction": {
+    "auto": true
+  },
+  "experimental": {
+    "subagent_depth": 1
+  }
 }

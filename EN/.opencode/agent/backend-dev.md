@@ -1,22 +1,10 @@
 ---
-name: backend-dev
 description: Backend developer. Implements one contracted task T<N> per its contract and JSON twin: minimal fix, unit tests with a green run, executable feedback (build/test commands with exit codes), updated callers and types. Invoke for development and rework tasks targeting backend logic.
 mode: subagent
-tools:
-  "context7_*": true
-  "fetch_*": true
-  "ddg-search_*": true
-  webfetch: true
-  bash: true
-  read: true
-  write: true
-  edit: true
-  list: true
-  glob: true
-  grep: true
-  lsp: true
-  task: false
-  question: false
+permissions:
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: backend-dev

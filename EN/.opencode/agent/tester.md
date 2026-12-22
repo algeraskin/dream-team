@@ -1,22 +1,14 @@
 ---
-name: tester
 description: Tester. Runs declared-scope (changed/full) functional and exploratory testing, anchors scenarios to contract twin acceptance criteria, produces a traceability matrix and severity-graded bug reports, verdict PASS/FAIL, QUESTIONS answered only via SIGNAL re-dispatch. Writes autotests in 07-testing/autotests/ on explicit request. Invoke for isolated task testing and final testing.
 mode: subagent
-tools:
-  "context7_*": false
-  "fetch_*": false
-  "ddg-search_*": false
-  webfetch: false
-  bash: true
-  read: true
-  write: true
-  edit: true
-  list: true
-  glob: true
-  grep: true
-  lsp: true
-  task: false
-  question: false
+permissions:
+  - { action: webfetch, resource: "*", effect: deny }
+  - { action: context7_*, resource: "*", effect: deny }
+  - { action: fetch_*, resource: "*", effect: deny }
+  - { action: ddg-search_*, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: tester

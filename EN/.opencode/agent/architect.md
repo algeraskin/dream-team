@@ -1,22 +1,11 @@
 ---
-name: architect
 description: Solution architect. Produces a testable system design: components, stack with alternatives and concrete versions, data model, testable interface contracts with JSON twins, error model, failure modes, deployment requirements. Invoke for the architecture phase and for authoring contract twins at decomposition.
 mode: subagent
-tools:
-  read: true
-  list: true
-  glob: true
-  grep: true
-  lsp: true
-  write: true
-  edit: true
-  "context7_*": true
-  "fetch_*": true
-  "ddg-search_*": true
-  webfetch: true
-  bash: false
-  task: false
-  question: false
+permissions:
+  - { action: shell, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: architect

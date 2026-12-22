@@ -70,8 +70,9 @@ Deploying to another project:
 
   It installs the team files, merges `instructions: += AGENTS.md` into the
   target opencode.json (never overwriting it; the charter becomes
-  AGENTS-team.md if the target already has its own AGENTS.md), configures
-  optional MCP servers, and verifies the result. Existing
+  AGENTS-team.md if the target already has its own AGENTS.md), pins the
+  `experimental.subagent_depth: 1` and `compaction.auto: true` invariants,
+  configures optional MCP servers, and verifies the result. Existing
   team-workspace/, tokens.log and compaction.log in the target are never
   touched.
 
@@ -108,6 +109,9 @@ MCP servers (optional)
        before starting opencode, not only before running deploy.sh.
     5. Without a key, context7 works anonymously at lower rate limits;
        the other MCP tools and the webfetch fallback are unaffected.
+    6. deploy.sh configures the team MCP servers with codemode: false —
+       tools are exposed to agents directly (context7_*, fetch_*,
+       ddg-search_*), so the tool-matrix deny rules apply literally.
   Security: never commit the key, never put it directly into opencode.json,
   and do not share it in artifacts or reports.
 
@@ -211,6 +215,13 @@ Models per role (set by /team-setup)
     and in team-workspace/<slug>/models.json (canonical source; wins on
     mismatch with state.json).
 
+Delegation (subagents)
+    The team-lead launches subagents in the background (the subagent tool):
+    the call returns the child session id immediately, and the subagent's
+    reply arrives to the team-lead as a <subagent> message. You see launches
+    through digests (see settings.launch_mode); nested delegation
+    (subagent -> subagent) is forbidden.
+
 settings.launch_mode — how subagent launches are shown to you
     auto         one-line [DISPATCH]/[RESULT] digests; no confirmations
                  (recommended).
@@ -241,7 +252,7 @@ settings.compact_policy (plugin/prompt) — compaction after pipeline steps
     After every completed step the team-lead records a checkpoint (updates
     state.json, then calls team_checkpoint) and the session is compacted,
     keeping long sessions small and focused.
-    plugin       (recommended; requires opencode 1.19.4+) the team-compact
+    plugin       (recommended; requires OpenCode V2) the team-compact
                  plugin compacts the session automatically when the step's
                  turn ends and injects a state.json snapshot into the
                  summary, so nothing important is lost.
@@ -251,9 +262,11 @@ settings.compact_policy (plugin/prompt) — compaction after pipeline steps
 
 settings.after_compaction_auto (on/off)
     Only with compact_policy: plugin. When on (recommended), the pipeline
-    continues by itself after each step compaction — the team-lead re-reads
-    state.json first. When off, the team-lead waits for you after every
-    compaction. Not applicable to manual (prompt) compaction.
+    continues by itself after each step compaction: the team-compact plugin
+    queues the [AUTO-CONTINUE] digest (a service pipeline-continuation
+    signal, not a team message), and the team-lead re-reads state.json
+    first. When off, the team-lead waits for you after every compaction.
+    Not applicable to manual (prompt) compaction.
 
 state.json -> learnings
     Accumulated session knowledge (common_issues, user_preferences,

@@ -1,22 +1,10 @@
 ---
-name: frontend-dev
 description: UI / frontend-разработчик. Зеркало backend-dev для пользовательских интерфейсов: реализует по 14-ui-description.md, покрывает все состояния UI (loading, empty, error, validation), обращается к backend только через контракты интерфейсов (моки, если недоступен), пишет unit-тесты компонентов/логики с зелёным прогоном и executable feedback. Вызывать для задач разработки и rework, затрагивающих UI.
 mode: subagent
-tools:
-  "context7_*": true
-  "fetch_*": true
-  "ddg-search_*": true
-  webfetch: true
-  bash: true
-  read: true
-  write: true
-  edit: true
-  list: true
-  glob: true
-  grep: true
-  lsp: true
-  task: false
-  question: false
+permissions:
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: frontend-dev

@@ -11,7 +11,7 @@ Agent: team-lead only. Arguments: $ARGUMENTS (project slug, or `--settings` for 
 
 1. Project slug from arguments or by asking the customer via the `question` tool.
 2. Repeat-onboarding check: if `team-workspace/<slug>/models.json` exists, show it and ask whether to keep or reconfigure.
-3. Available models list: run `opencode models` via bash; fallback — known provider list.
+3. Available models list: run `opencode models` via shell; fallback — known provider list.
 4. Ask via `question`: "Configure models by tier or individually?" — options: "By tier (recommended)" / "Individually (12 questions)".
 5. Configure models:
 

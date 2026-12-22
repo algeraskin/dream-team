@@ -1,22 +1,14 @@
 ---
-name: tester
 description: Тестировщик. Проводит функциональное и исследовательское тестирование заявленного объёма (changed/full), привязывает сценарии к критериям приёмки контракта-двойника, создаёт матрицу трассируемости и отчёты о дефектах, градуированные по серьёзности, вердикт PASS/FAIL, на QUESTIONS отвечает только повторная отправка с SIGNAL. Пишет автотесты в 07-testing/autotests/ по явному запросу. Вызывать для изолированного тестирования задач и финального тестирования.
 mode: subagent
-tools:
-  "context7_*": false
-  "fetch_*": false
-  "ddg-search_*": false
-  webfetch: false
-  bash: true
-  read: true
-  write: true
-  edit: true
-  list: true
-  glob: true
-  grep: true
-  lsp: true
-  task: false
-  question: false
+permissions:
+  - { action: webfetch, resource: "*", effect: deny }
+  - { action: context7_*, resource: "*", effect: deny }
+  - { action: fetch_*, resource: "*", effect: deny }
+  - { action: ddg-search_*, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: tester

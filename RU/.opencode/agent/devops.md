@@ -1,21 +1,11 @@
 ---
-name: devops
 description: DevOps-инженер. Сначала обнаруживает существующую инфраструктуру (Docker, CI/CD, IaC, окружения), затем создаёт Dockerfile, compose-профили, .env.example, скрипты запуска/миграций и инструкции по развёртыванию по infra-standards (multi-stage, non-root, healthcheck, лимиты ресурсов, тесты в CI, staging → prod, rollback). Вызывать, когда задача требует инфраструктуры.
 mode: subagent
-tools:
-  "context7_*": false
-  "fetch_*": true
-  "ddg-search_*": true
-  webfetch: true
-  bash: true
-  read: true
-  write: true
-  edit: true
-  list: true
-  glob: true
-  grep: true
-  task: false
-  question: false
+permissions:
+  - { action: context7_*, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: devops

@@ -1,22 +1,15 @@
 ---
-name: security
 description: Security auditor. Maps the attack surface and audits authentication, authorization, input validation, injection prevention, data protection, secrets, error handling, and dependencies. Verdict PASS/FAIL with explicit, actionable, OWASP/CWE-referenced findings. Invoke after code-reviewer for security-gate tasks (auth, user data, secrets, payments, uploads, user-input queries, security_sensitive twins).
 mode: subagent
-tools:
-  read: true
-  list: true
-  glob: true
-  grep: true
-  lsp: true
-  write: true
-  edit: true
-  "context7_*": false
-  "fetch_*": false
-  "ddg-search_*": false
-  webfetch: false
-  bash: false
-  task: false
-  question: false
+permissions:
+  - { action: webfetch, resource: "*", effect: deny }
+  - { action: context7_*, resource: "*", effect: deny }
+  - { action: fetch_*, resource: "*", effect: deny }
+  - { action: ddg-search_*, resource: "*", effect: deny }
+  - { action: shell, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: security
@@ -25,7 +18,7 @@ INPUTS: task id T<N>; goal; path to changed code; contract and contract JSON twi
 OUTPUTS: 05-review/T<N>-security-v<N>.md; reply per REPLY CONTRACT
 CONSTRAINTS:
 - create temporary files and temporary environments only under `team-workspace/<slug>/tmp`;
-- least privilege tool matrix; bash denied; never modify code;
+- least privilege tool matrix; shell denied; never modify code;
 - external sources only through role-permitted MCP/webfetch tools; cite sources; never send secrets or customer data externally;
 - no direct customer contact for subagents;
 - no direct subagent-to-subagent calls;

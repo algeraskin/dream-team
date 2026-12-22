@@ -13,7 +13,7 @@ This is the unified technical specification for the “virtual development team�
 
 Subagent context guard:
 
-1. New §5.23: the team-compact plugin checks subagent session context fill after every completed assistant message and requests compaction with `auto: true` once the threshold is reached (the subagent continues from the summary). The lead's session is not guarded — step checkpoints compact it (§3.5, §5.21).
+1. New §5.23: the team-compact plugin checks subagent session context fill after every completed assistant step and requests compaction once the threshold is reached (the subagent continues from the summary). The lead's session is not guarded — step checkpoints compact it (§3.5, §5.21).
 2. New settings: `settings.context_guard` (`{enabled, threshold_pct, min_interval_min}`, default `{true, 60, 3}`), set in `/team-setup` (step 12).
 3. New `compaction.log` events: `context_guard_compact_requested`, `context_guard_compact_failed`, `context_guard_skipped`.
 4. New acceptance criteria 73–76 (§13).
@@ -136,7 +136,7 @@ A virtual full-cycle software development team. The customer hands the Terms of 
 1. The customer communicates only with `team-lead`.
 2. Subagents never address the customer directly.
 3. Questions are formulated in the reply/artifact and delivered by the team lead using the `question` tool.
-4. The team lead delegates to subagents via the `task` tool (`subagent_type` = agent name).
+4. The team lead delegates to subagents via the `subagent` tool (`agent` = agent name). The call is background: it returns the child session's `sessionID` immediately, and the subagent's reply arrives as a `<subagent>` message.
 5. There are no direct `subagent → subagent` calls.
 6. The `development → review → security → testing` cycle is routed by the team lead.
 7. A subagent does not modify other agents’ artifacts or areas of responsibility.
@@ -163,32 +163,32 @@ A contract twin with `"security_sensitive": true` schedules the security gate ev
 
 ## 2.1. Tool Matrix (least privilege)
 
-The frontmatter `tools:` block of each `.opencode/agent/<role>.md` is the single source of truth. Do not duplicate it in `opencode.json`.
+The frontmatter `permissions` list of each `.opencode/agent/<role>.md` is the single source of truth. Do not duplicate it in `opencode.json`. A file with `permissions` is read by OpenCode as V2; the agent's rules are appended after the built-in V2 base policy (by default everything is allowed, `.env` reads require approval), and the last matching rule wins, so the matrix is expressed as deny rules layered over the base policy.
 
-| Agent | Allowed | Denied |
+| Agent | Allowed (V2 base policy; deny only where listed) | Denied (deny rules in `permissions`) |
 |---|---|---|
-| `team-lead` | `task`, `question`, `todowrite`, `todoread`, `read`, `grep`, `glob`, `list`, `write`, `edit`, `bash` for git and service commands, `team_checkpoint` | `webfetch`, MCP `context7`/`fetch`/`ddg-search`, `lsp` |
-| `analyst` | `read`, `list`, `glob`, `grep`, `lsp`, `write`, `edit` | `bash`, `task`, `question`, `webfetch`, MCP external tools |
-| `architect` | `read`, `list`, `glob`, `grep`, `lsp`, `write`, `edit`, MCP `context7`/`fetch`/`ddg-search`, `webfetch` (fallback) | `bash`, `task`, `question` |
-| `scout` | `read`, `list`, `glob`, `grep`, `write`, `edit` | `bash`, `webfetch`, MCP external tools, `task`, `question` |
-| `researcher` | `read`, `list`, `glob`, `grep`, MCP `context7`/`fetch`/`ddg-search`, `webfetch` (fallback), `write`, `edit` | `bash`, `task`, `question` |
-| `backend-dev`, `frontend-dev` | `bash`, `read`, `write`, `edit`, `list`, `glob`, `grep`, `lsp`, MCP `context7`/`fetch`/`ddg-search`, `webfetch` (fallback) | `task`, `question` |
-| `code-reviewer` | `read`, `list`, `glob`, `grep`, `lsp`, `write`, `edit`, `bash` for tests/builds only | `task`, `question`, `webfetch`, MCP external tools |
-| `security` | `read`, `list`, `glob`, `grep`, `lsp`, `write`, `edit` | `bash`, `task`, `question`, `webfetch`, MCP external tools |
-| `tester` | `bash`, `read`, `write`, `edit`, `list`, `glob`, `grep`, `lsp` | `task`, `question`, `webfetch`, MCP external tools |
-| `integrator` | `bash`, `read`, `write`, `edit`, `list`, `glob`, `grep` | `task`, `question`, `webfetch`, MCP external tools |
-| `devops` | `bash`, `read`, `write`, `edit`, `list`, `glob`, `grep`, MCP `fetch`/`ddg-search`, `webfetch` (fallback) | `task`, `question`, MCP `context7` unless explicitly enabled |
+| `team-lead` | `subagent`, `question`, `read`, `grep`, `glob`, `write`/`edit`, `shell` for git and service commands, `team_checkpoint` | `webfetch`, MCP `context7_*`/`fetch_*`/`ddg-search_*` |
+| `analyst` | `read`, `glob`, `grep`, `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools |
+| `architect` | `read`, `glob`, `grep`, `write`/`edit`, MCP `context7_*`/`fetch_*`/`ddg-search_*`, `webfetch` (fallback) | `shell`, `subagent`, `question`, `team_checkpoint` |
+| `scout` | `read`, `glob`, `grep`, `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools |
+| `researcher` | `read`, `glob`, `grep`, MCP `context7_*`/`fetch_*`/`ddg-search_*`, `webfetch` (fallback), `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint` |
+| `backend-dev`, `frontend-dev` | `shell`, `read`, `write`/`edit`, `glob`, `grep`, MCP `context7_*`/`fetch_*`/`ddg-search_*`, `webfetch` (fallback) | `subagent`, `question`, `team_checkpoint` |
+| `code-reviewer` | `read`, `glob`, `grep`, `write`/`edit`, `shell` for tests/builds only | `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools |
+| `security` | `read`, `glob`, `grep`, `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools |
+| `tester` | `shell`, `read`, `write`/`edit`, `glob`, `grep` | `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools |
+| `integrator` | `shell`, `read`, `write`/`edit`, `glob`, `grep` | `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools |
+| `devops` | `shell`, `read`, `write`/`edit`, `glob`, `grep`, MCP `fetch_*`/`ddg-search_*`, `webfetch` (fallback) | `subagent`, `question`, `team_checkpoint`, MCP `context7_*` |
 
 Notes:
 
-1. Platform constraint: in opencode ≥ 1.19, `write`, `edit`, and `patch` share a single permission rule, so artifact-author roles receive both `write` and `edit`.
+1. In V2 the `edit` action covers file writing entirely (the `write`, `edit`, and `patch` tools share a single path-resource rule), so no separate rule for `write` is needed.
 2. The ban on overwriting other roles’ artifacts and previous `-v<N>` versions is enforced by charter rules, not by the toolset.
-3. `question` belongs to `team-lead` only and is explicitly disabled in subagents. `team_checkpoint` (the step-checkpoint tool provided by the team-compact plugin) also belongs to `team-lead` only.
-4. `bash` is role-scoped:
-   - `code-reviewer`: tests/builds only; file modification via bash is forbidden;
+3. `question` belongs to `team-lead` only. `team_checkpoint` (the step-checkpoint tool provided by the team-compact plugin) also belongs to `team-lead` only. Every subagent denies `question`, `team_checkpoint`, and `subagent` in `permissions` — nested delegation is forbidden. A runtime-level guard: `opencode.json` pins `experimental.subagent_depth: 1` (the V2 default is 2).
+4. `shell` is role-scoped:
+   - `code-reviewer`: tests/builds only; file modification via shell is forbidden;
    - `team-lead`: git and service commands only.
-5. MCP tools are named `<server>_<tool>` and are part of the least-privilege matrix. Roles without external access must explicitly disable `context7_*`, `fetch_*`, and `ddg-search_*` in frontmatter; a globally configured MCP server must not leak into them.
-6. `webfetch` is a fallback for roles that are granted `fetch`. Use it only when the preferred MCP tool is unavailable; never prefer it over an available MCP tool. External network access for research must not be performed through `bash`/`curl`/`wget`.
+5. MCP tools are named `<server>_<tool>` (action wildcards: `context7_*`, `fetch_*`, `ddg-search_*`) and are part of the least-privilege matrix. Roles without external access must deny `context7_*`, `fetch_*`, and `ddg-search_*` in `permissions`; a globally configured MCP server must not leak into them.
+6. `webfetch` is a fallback for roles that are granted `fetch`. Use it only when the preferred MCP tool is unavailable; never prefer it over an available MCP tool. External network access for research must not be performed through `shell`/`curl`/`wget`.
 7. Tool availability is checked at runtime by the agent. Do not store MCP availability in `state.json` and do not probe MCP servers during `/team-setup`.
 
 ---
@@ -218,13 +218,13 @@ The security gate applies even in custom-flow, except for the customer’s expli
 | 1. Accept the ToR | Fix the ToR and confirm understanding | `00-requirements/00-tor.md` |
 | 2. Clarify | Questions to the customer; solution options with pros/cons | `00-requirements/01-clarifications.md`, `02-final-requirements.md` |
 | 2b. Flow configuration | Only for `custom-flow`: agree stage enable/disable and refinements | `state.json → flow`, optionally `00-requirements/03-flow-v<N>.md` |
-| 3. Analysis | `task → analyst`: PRD-style requirement pool, FR/NFR, flows, journeys, UI, scenarios, open questions | `01-analysis/` |
-| 4. Architecture | `task → architect`: testable system design, stack, interfaces, failure modes, contracts with separate JSON twins | `02-architecture/`, `03-plan/contracts/T<N>.md + T<N>.json` if already created |
+| 3. Analysis | `subagent → analyst`: PRD-style requirement pool, FR/NFR, flows, journeys, UI, scenarios, open questions | `01-analysis/` |
+| 4. Architecture | `subagent → architect`: testable system design, stack, interfaces, failure modes, contracts with separate JSON twins | `02-architecture/`, `03-plan/contracts/T<N>.md + T<N>.json` if already created |
 | 5. Decomposition | Atomic tasks, dependency order, parallel groups, contracts with valid JSON twins | `03-plan/00-decomposition.md`, `01-tasks.md`, `02-schedule.md`, `contracts/T<N>.md`, `contracts/T<N>.json` |
 | 6. Development | Parallel groups up to 3 tasks; code → review → security if triggered → rework → isolated testing | `04-development/task-T<N>/report-v<N>.md`, `test-scenarios.md`, `05-review/T<N>-review-v<N>.md` |
-| 7. Integration | `task → integrator` assembles the common solution | `06-integration/integration-report-v<N>.md` |
-| 8. Review of common solution | `task → code-reviewer`; security if required; blocker/major → rework | `05-review/final-review-v<N>.md` |
-| 9. Final testing | Record regression decision; `task → tester` with `SCOPE`; traceability matrix; critical/high → rework | `07-testing/<scope>-report-v<N>.md` |
+| 7. Integration | `subagent → integrator` assembles the common solution | `06-integration/integration-report-v<N>.md` |
+| 8. Review of common solution | `subagent → code-reviewer`; security if required; blocker/major → rework | `05-review/final-review-v<N>.md` |
+| 9. Final testing | Record regression decision; `subagent → tester` with `SCOPE`; traceability matrix; critical/high → rework | `07-testing/<scope>-report-v<N>.md` |
 | 10. Delivery | Customer acceptance, final report, cleanup | `08-delivery/00-final-report.md` |
 
 Checkpoints: every completed step ends with a checkpoint per §3.5 (recorded after `state.json` is updated).
@@ -361,7 +361,7 @@ Checkpoints per request type:
 
 Behavior per `settings.compact_policy`:
 
-- `plugin` (default): the team-compact plugin compacts the session on `session.idle` (see §5.21) and injects a `state.json` snapshot into the compaction summary. With `after_compaction_auto: true` the pipeline continues automatically; the first action after compaction is re-reading `state.json`. With `after_compaction_auto: false` the team lead waits for the customer.
+- `plugin` (default): the team-compact plugin compacts the session on `session.idle` (see §5.21) and injects a `state.json` snapshot into the compaction summary. With `after_compaction_auto: true` the pipeline continues automatically: after compaction the plugin queues an `[AUTO-CONTINUE] …` prompt (a service continuation signal, not a customer message); the lead's first action after compaction is re-reading `state.json`. With `after_compaction_auto: false` the team lead waits for the customer.
 - `prompt`: the tool returns a manual instruction; the team lead publishes the `[COMPACT]` line (§6.4) and asks the customer to compact (ctrl+x c / Compact session), then continues only after the customer does, re-reading `state.json` first. `after_compaction_auto` is not applicable to manual compaction.
 
 Subagent session compaction is not driven by checkpoints: the team-compact plugin's context guard watches their context fill (§5.23); agents need to do nothing for it.
@@ -395,7 +395,8 @@ team-workspace/<slug>/
 ├── tokens.log          token usage log, plugin writes, agents read
 ├── compaction.log      compaction journal (JSONL), team-compact plugin writes, agents read;
 │                       events: checkpoint, summarize_requested, summarize_failed, skipped,
-│                       compacted, context_guard_compact_requested, context_guard_compact_failed,
+│                       compacted, compaction_failed, auto_continue_queued, auto_continue_failed,
+│                       context_guard_compact_requested, context_guard_compact_failed,
 │                       context_guard_skipped
 └── .compact-pending.json  transient checkpoint marker, created and consumed by the team-compact plugin
 ```
@@ -723,9 +724,9 @@ Rules:
 ### 5.3. Tool matrix
 
 - Least privilege is mandatory.
-- The frontmatter `tools:` block is the single source of truth.
+- The frontmatter `permissions` list is the single source of truth.
 - Agent files may narrow applicable permissions or rules, but not weaken mandatory charter constraints.
-- MCP tools (`context7_*`, `fetch_*`, `ddg-search_*`) are listed explicitly in the same block. A role without external access sets them to `false`.
+- MCP tools (`context7_*`, `fetch_*`, `ddg-search_*`) are denied explicitly in the same list. A role without external access sets a deny rule for them.
 - `webfetch` is allowed only where `fetch` is allowed, and only as a fallback.
 - Tool availability is checked at runtime; no MCP availability is persisted in `state.json`.
 
@@ -908,10 +909,11 @@ After delivery:
 
 - After every completed pipeline step (§3.5) the team lead calls `team_checkpoint` as the last action of the turn, after updating `state.json`.
 - The `team-compact` plugin consumes the checkpoint marker on `session.idle`:
-  - requests session compaction via the opencode summarize API with `auto = settings.after_compaction_auto`;
-  - injects a deterministic `state.json` snapshot (project, request type, phase, step, iterations, git, quality gates, task table, customer question, pending checkpoint) into the compaction prompt via the `experimental.session.compacting` hook;
-  - appends one JSONL record to `compaction.log` per event (`checkpoint`, `summarize_requested`, `summarize_failed`, `skipped`, `compacted`, plus context guard events — §5.23).
-- The model for compaction is taken from the last assistant message of the session, with fallback to `models.json → team-lead`.
+  - requests session compaction (`ctx.session.compact`; OpenCode V2 executes it at the nearest step boundary);
+  - injects a deterministic `state.json` snapshot (project, request type, phase, step, iterations, git, quality gates, task table, customer question, pending checkpoint) into the compaction prompt via the plugin's compaction hook (transcript augmentation before summarization);
+  - with `after_compaction_auto: true`, after a successful compaction queues the `[AUTO-CONTINUE] phase=... step=...` prompt (metadata `source: team-compact, kind: auto_continue`) — a service pipeline-continuation signal, not a customer message;
+  - appends one JSONL record to `compaction.log` per event (`checkpoint`, `summarize_requested`, `summarize_failed`, `skipped`, `compacted`, `compaction_failed`, `auto_continue_queued`, `auto_continue_failed`, plus context guard events — §5.23).
+- The compaction model is chosen by OpenCode V2 itself.
 - A checkpoint marker is consumed by the main session only; subagent sessions never trigger compaction (their context is watched by the context guard — §5.23). A stale marker (older than 15 minutes) or `phase: done` clears the marker without compacting.
 - With `compact_policy: prompt` the plugin compacts nothing: the team lead publishes `[COMPACT]` and the customer compacts manually (ctrl+x c); the `state.json` snapshot is still injected into any manual compaction.
 - `tokens.log` and `compaction.log` are read-only for agents; `.compact-pending.json` is transient and never edited by agents.
@@ -936,7 +938,7 @@ Rules:
 - `context7` is not a general-purpose search engine; use `fetch`/`ddg-search` for non-library pages.
 - Do not use external sources to expand the task scope; use them only to confirm contracted behavior.
 - Never send secrets, credentials, personal data, or customer code to external services.
-- Do not bypass the tool matrix with `bash`, `curl`, or `wget` for research.
+- Do not bypass the tool matrix with `shell`, `curl`, or `wget` for research.
 - `security` and all other roles without external tools route external questions through the team lead to `researcher`.
 
 ### 5.23. Subagent context guard
@@ -945,10 +947,10 @@ The team-compact plugin automatically monitors context fill of subagent sessions
 
 Mechanics:
 
-1. After every completed assistant message of a subagent session (a `message.updated` event carrying final token usage), the plugin computes context fill: `input + cache.read + cache.write + output + reasoning` of the last message.
-2. The model context limit is taken from the opencode provider registry (`limit.context`, models.dev) by the message's `providerID/modelID` and cached. Unknown limit — the guard skips the session with a `context_guard_skipped` event (`reason: unknown_context_limit`).
+1. After every completed assistant step of a subagent session (the `session.step.ended`/`session.step.failed` events carrying token usage), the plugin computes context fill: `input + cache.read + cache.write + output + reasoning` of the last step.
+2. The model context limit is taken from the opencode model registry (`ctx.model.get(...).limit.context`, models.dev) by the step's `providerID/modelID` and cached. Unknown limit — the guard skips the session with a `context_guard_skipped` event (`reason: unknown_context_limit`).
 3. Checks are throttled: at most once per `settings.context_guard.min_interval_min` (default 3 minutes) per session.
-4. When fill ≥ `settings.context_guard.threshold_pct` (default 60%), the plugin requests compaction via the opencode summarize API with `auto: true` — the subagent continues from the summary. One retry after 1 second on error.
+4. When fill ≥ `settings.context_guard.threshold_pct` (default 60%), the plugin requests compaction of the subagent session (`ctx.session.compact`; V2 executes it at the nearest step boundary, after which the subagent's loop continues by itself from the summary). One retry after 1 second on error.
 5. The guard applies only to subagent sessions (role not `team-lead`/`primary`), only while the pipeline is active (`phase ≠ done`), and only when `settings.context_guard.enabled: true`.
 6. The guard does not compete with checkpoints: while a `.compact-pending.json` marker exists, the check is skipped; concurrent compactions of one session are excluded by the plugin's shared busy set.
 
@@ -1161,7 +1163,7 @@ Rules:
 
 ### 6.4. Launch notifications
 
-Before every `task` call, including re-dispatches, the team lead notifies the customer.
+Before every `subagent` call, including re-dispatches, the team lead notifies the customer. The `subagent` call is background: it returns the child session's `sessionID` immediately, and the subagent's reply arrives as a `<subagent>` message; `[RESULT]` is published after processing that message.
 
 In `launch_mode: auto`, the notification is a one-line digest:
 
@@ -1181,7 +1183,7 @@ At a step checkpoint (§3.5), after `team_checkpoint`:
 [COMPACT] phase=<phase> step=<step> policy=<plugin|prompt> auto=<true|false> next=<one-line next action or N/A>
 ```
 
-With `policy=plugin` the team lead adds that the session will be compacted automatically at the end of the turn; with `policy=prompt` — asks the customer to compact manually (ctrl+x c) and ends the turn.
+With `policy=plugin` the team lead adds that the session will be compacted automatically at the end of the turn; with `policy=prompt` — asks the customer to compact manually (ctrl+x c) and ends the turn. With `after_compaction_auto: true`, after the automatic checkpoint compaction the team-compact plugin queues the `[AUTO-CONTINUE] phase=... step=...` prompt (metadata `source: team-compact, kind: auto_continue`): a service pipeline-continuation signal, not a customer message — the team lead re-reads state.json and continues from the recorded step without replying to it as a request.
 
 Full task prompt and full reply are shown only in:
 
@@ -1537,7 +1539,7 @@ Task-specific context:
 
 Execution:
 
-- Use `list`, `glob`, `grep`, `read`.
+- Use `glob`, `grep`, `read`.
 - Mark found / not found / does not exist.
 
 Rules:
@@ -1767,7 +1769,7 @@ Process:
    - requirements;
    - architecture;
    - KISS/DRY/SOLID.
-2. Run tests and build using bash for tests/builds only.
+2. Run tests and build using shell for tests/builds only.
 3. Re-run commands from the developer report’s executable feedback section.
 4. Basic security checks.
 5. Typical defect watchlist:
@@ -2302,7 +2304,7 @@ The charter is split into two tiers so that orchestration details are not inject
 1. Purpose and language policy.
 2. Role composition (team-lead primary + 11 subagents).
 3. Interaction-rule invariants: customer ↔ team-lead only; `question`/`task` belong to the team-lead; no direct subagent calls; the security gate.
-4. Tool-matrix principle (least privilege; frontmatter `tools:` is the single source of truth).
+4. Tool-matrix principle (least privilege; the frontmatter `permissions` list is the single source of truth).
 5. Pointers to orchestration sections (§5–8, §10, §12, §15.1, §15.4–15.6, §16) → `.opencode/agent/team-lead.md` or role-specific agent files.
 6. Artifact rules §9 in full: markdown; `-v<N>`; header template; `Related to`/`Depends on`/`Evidence`; two-file contract `T<N>.md` + `T<N>.json`.
 7. §11 (invariant part): two-file contract, mandatory twin fields, `NEED_INPUT` on a missing/invalid twin, verbatim quoting of acceptance criteria.
@@ -2510,7 +2512,7 @@ Then:
 72. After delivery acceptance the team-lead deletes the `tmp` directory.
 73. The team-compact plugin's context guard watches only subagent sessions; the team lead's session is compacted by step checkpoints.
 74. A subagent context check runs at most once per `settings.context_guard.min_interval_min` minutes; default 3.
-75. Subagent compaction triggers at context fill ≥ `settings.context_guard.threshold_pct` (default 60%) with `auto: true`.
+75. Subagent compaction triggers at context fill ≥ `settings.context_guard.threshold_pct` (default 60%); after it the subagent's loop continues by itself from the summary.
 76. Guard events (`context_guard_compact_requested`, `context_guard_compact_failed`, `context_guard_skipped`) are written to `compaction.log` by the plugin only; agents never edit the log.
 ## Appendix A. Mandatory Role Skeleton and Prompt Blocks
 

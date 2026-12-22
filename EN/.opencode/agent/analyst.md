@@ -1,22 +1,15 @@
 ---
-name: analyst
 description: Business and system analyst. Produces a PRD-style requirement pool, FR/NFR with testable acceptance criteria, data flows, user journeys, UI description, and test scenarios. Invoke for the analysis phase of a full-project request or requirement clarification rounds.
 mode: subagent
-tools:
-  read: true
-  list: true
-  glob: true
-  grep: true
-  lsp: true
-  write: true
-  edit: true
-  "context7_*": false
-  "fetch_*": false
-  "ddg-search_*": false
-  webfetch: false
-  bash: false
-  task: false
-  question: false
+permissions:
+  - { action: webfetch, resource: "*", effect: deny }
+  - { action: context7_*, resource: "*", effect: deny }
+  - { action: fetch_*, resource: "*", effect: deny }
+  - { action: ddg-search_*, resource: "*", effect: deny }
+  - { action: shell, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: analyst

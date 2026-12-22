@@ -1,21 +1,11 @@
 ---
-name: devops
 description: DevOps engineer. Discovers existing infrastructure (Docker, CI/CD, IaC, environments), then produces Dockerfiles, compose profiles, .env.example, run/migration scripts and deployment instructions per infra-standards (multi-stage, non-root, healthcheck, resource limits, CI tests, staging → prod, rollback). Invoke when the task requires infrastructure.
 mode: subagent
-tools:
-  "context7_*": false
-  "fetch_*": true
-  "ddg-search_*": true
-  webfetch: true
-  bash: true
-  read: true
-  write: true
-  edit: true
-  list: true
-  glob: true
-  grep: true
-  task: false
-  question: false
+permissions:
+  - { action: context7_*, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: devops

@@ -23,7 +23,9 @@
 #   - instructions: + "<charter file>"
 #   - default_agent: "team-lead" (only with --with-default-agent)
 #   - mcp servers: context7 (remote), fetch (local, uvx mcp-server-fetch),
-#     ddg-search (local, uvx duckduckgo-mcp-server); skip with --no-mcp.
+#     ddg-search (local, uvx duckduckgo-mcp-server), each with codemode: false
+#     so the <server>_<tool> deny rules are literal; skip with --no-mcp.
+#   - invariants: experimental.subagent_depth = 1, compaction.auto = true.
 # The plugins need no config: opencode discovers them in .opencode/plugins/.
 #
 # Never touched: the target's team-workspace/, tokens.log, compaction.log and
@@ -50,7 +52,7 @@
 # Requirements: bash; python3 for the opencode.json merge and JSON check;
 #               uv/uvx for the local fetch and ddg-search MCP servers;
 #               node optional (plugin syntax check).
-#               The team-compact plugin requires opencode >= 1.19.4 at runtime.
+#               The team plugins require OpenCode V2 at runtime (V2 plugin API).
 
 set -euo pipefail
 
@@ -61,7 +63,7 @@ EXPECTED_AGENTS=12
 EXPECTED_COMMANDS=4
 EXPECTED_SKILLS=10
 EXPECTED_PLUGINS=2
-PLUGINS=(team-tokens.js team-compact.js)
+PLUGINS=(team-tokens/index.js team-compact/index.js)
 CHARTER_MARKER="Virtual Software Development Team"
 CHARTER_MIN_CONTENT="compact_policy"
 
@@ -82,8 +84,8 @@ TEAM_FILES=(
   .opencode/command/team-setup.md
   .opencode/command/team-status.md
   .opencode/command/team-tokens-used.md
-  .opencode/plugins/team-compact.js
-  .opencode/plugins/team-tokens.js
+  .opencode/plugins/team-compact/index.js
+  .opencode/plugins/team-tokens/index.js
   .opencode/skill/architecture-guide/SKILL.md
   .opencode/skill/coding-standards/SKILL.md
   .opencode/skill/debugging-protocol/SKILL.md
@@ -248,10 +250,12 @@ MCP_ENABLE=$((1 - NOMCP))
 MCP_LOCAL=1
 # V2 uses mcp.servers; opencode 1.x uses the legacy top-level mcp map.
 MCP_V2=1
+_oc_major=""
 if command -v opencode >/dev/null 2>&1; then
-  _oc_major=$(opencode --version 2>/dev/null | sed -E 's/^[^0-9]*([0-9]+).*/\1/')
-  [ "$_oc_major" = "1" ] && MCP_V2=0
+  _oc_version="$(opencode --version 2>/dev/null || true)"
+  _oc_major="$(printf '%s' "$_oc_version" | sed -E 's/^[^0-9]*([0-9]+).*/\1/')"
 fi
+[ "$_oc_major" = "1" ] && MCP_V2=0 || true
 if [ "$MCP_ENABLE" -eq 1 ] && ! command -v uvx >/dev/null 2>&1; then
   MCP_LOCAL=0
   say "WARN  uvx not found — context7 will be added; fetch/ddg-search skipped (install uv or use --no-mcp)"
@@ -272,7 +276,7 @@ if command -v python3 >/dev/null 2>&1; then
         MCP_NOTE=", mcp += context7 (fetch/ddg-search need uvx)"
       fi
     fi
-    say "MERGE  opencode.json: instructions += ${CHARTER_NAME:-<none>}$([ "$SET_DEFAULT_AGENT" -eq 1 ] && echo ', default_agent=team-lead')${MCP_NOTE} (dry run)"
+    say "MERGE  opencode.json: instructions += ${CHARTER_NAME:-<none>}$([ "$SET_DEFAULT_AGENT" -eq 1 ] && echo ', default_agent=team-lead'), subagent_depth=1, compaction.auto=true${MCP_NOTE} (dry run)"
   else
     python3 - "$TARGET_CFG" "$CHARTER_NAME" "$SET_DEFAULT_AGENT" "$MCP_ENABLE" "$MCP_LOCAL" "$MCP_V2" <<'PYEOF' || MERGE_OK=0
 import json, sys, shutil
@@ -296,6 +300,24 @@ if charter:
 if force_default and cfg.get("default_agent") != "team-lead":
     cfg["default_agent"] = "team-lead"
     changed.append("default_agent = team-lead")
+
+# Team invariants: native auto-compaction as a fallback when the team-compact
+# plugin fails to load (only when the key is absent), and subagent depth 1 —
+# nested delegation is forbidden by the charter regardless of the V2 default.
+comp = cfg.get("compaction")
+if not isinstance(comp, dict):
+    comp = {}
+    cfg["compaction"] = comp
+if "auto" not in comp:
+    comp["auto"] = True
+    changed.append("compaction.auto = true")
+exp = cfg.get("experimental")
+if not isinstance(exp, dict):
+    exp = {}
+    cfg["experimental"] = exp
+if exp.get("subagent_depth") != 1:
+    exp["subagent_depth"] = 1
+    changed.append("experimental.subagent_depth = 1")
 
 if mcp_enable:
     if mcp_v2:
@@ -331,11 +353,18 @@ if mcp_enable:
     if mcp_local:
         additions["fetch"] = {"type": "local", "command": ["uvx", "mcp-server-fetch"]}
         additions["ddg-search"] = {"type": "local", "command": ["uvx", "duckduckgo-mcp-server"]}
+    # Code Mode off for the team servers: the per-agent deny rules target the
+    # literal <server>_<tool> actions (context7_*, fetch_*, ddg-search_*).
+    for spec in additions.values():
+        spec["codemode"] = False
 
     for name, spec in additions.items():
         if name not in servers:
             servers[name] = spec
-            changed.append(f"{scope}.{name} added")
+            changed.append(f"{scope}.{name} added (codemode: false)")
+        elif servers[name].get("codemode") is not False:
+            servers[name]["codemode"] = False
+            changed.append(f"{scope}.{name}.codemode = false")
 
 if changed:
     backup = path + ".pre-team-merge"
@@ -352,7 +381,7 @@ PYEOF
 else
   say "SKIP  opencode.json merge requires python3 — add manually:"
   say "      instructions += $CHARTER_NAME"
-  [ "$MCP_ENABLE" -eq 1 ] && say "      mcp += context7, fetch, ddg-search"
+  [ "$MCP_ENABLE" -eq 1 ] && say "      mcp += context7, fetch, ddg-search (each with codemode: false)"
 fi
 
 # ---------------------------------------------------------------- verify
@@ -381,9 +410,21 @@ verify() {
     fi
   done
 
-  grep -q "team_checkpoint: true" "$TARGET/.opencode/agent/team-lead.md" \
-    && say "team-lead team_checkpoint: present" \
-    || die "team-lead.md is missing team_checkpoint: true"
+  # V2 permissions matrix: team-lead must not deny team_checkpoint (default allow),
+  # subagents must deny question/subagent/team_checkpoint (charter §4, least privilege).
+  grep -q "permissions:" "$TARGET/.opencode/agent/team-lead.md" \
+    && ! grep -q "action: team_checkpoint" "$TARGET/.opencode/agent/team-lead.md" \
+    && say "team-lead team_checkpoint: allowed (no deny rule)" \
+    || die "team-lead.md permissions must keep team_checkpoint allowed"
+
+  for p in "$TARGET"/.opencode/agent/*.md; do
+    [ "$(basename "$p")" = "team-lead.md" ] && continue
+    grep -q 'action: question, resource: "\*", effect: deny' "$p" \
+      && grep -q 'action: subagent, resource: "\*", effect: deny' "$p" \
+      && grep -q 'action: team_checkpoint, resource: "\*", effect: deny' "$p" \
+      || die "$(basename "$p") must deny question/subagent/team_checkpoint in permissions"
+  done
+  say "subagent permissions matrix: question/subagent/team_checkpoint denied"
 
   if [ -n "$CHARTER_NAME" ] && [ -f "$TARGET/$CHARTER_NAME" ]; then
     grep -q "$CHARTER_MIN_CONTENT" "$TARGET/$CHARTER_NAME" \
@@ -406,7 +447,12 @@ if not isinstance(servers, dict) or "context7" not in servers:
     raise SystemExit(1)
 if local and not {"fetch", "ddg-search"}.issubset(servers):
     raise SystemExit(1)
-print("opencode.json: mcp " + ", ".join(sorted(servers)))
+team = [n for n in ("context7", "fetch", "ddg-search") if n in servers]
+bad = [n for n in team if not isinstance(servers[n], dict) or servers[n].get("codemode") is not False]
+if bad:
+    print("codemode must be false for: " + ", ".join(bad))
+    raise SystemExit(1)
+print("opencode.json: mcp " + ", ".join(sorted(servers)) + " (team servers codemode: false)")
 PYEOF
     fi
   fi
@@ -423,13 +469,13 @@ echo
 echo "Summary: copied=$COPIED skipped=$SKIPPED backups=$BACKUPS$([ "$BACKUPS" -gt 0 ] && echo " (in $BACKUP_DIR)")"
 echo
 echo "Next steps in $(basename "$TARGET"):"
-echo "  1. Start opencode from the project directory (>= 1.19.4 for the team-compact plugin)."
+echo "  1. Start opencode from the project directory (OpenCode V2 for the team plugins)."
 echo "  2. Run /team-setup <project-slug> — assign models and configure the modes"
 echo "     (launch_mode, tokens_log, regression_mode, compact_policy, after_compaction_auto)."
 echo "  3. Restart opencode to apply the assigned models."
 echo "  4. Hand the ToR to the team-lead."
 echo
-echo "MCP: configured unless --no-mcp was used. Roles check availability at runtime;"
+echo "MCP: configured unless --no-mcp was used, each team server with codemode: false. Roles check availability at runtime;"
 echo "     install uv/uvx for the local fetch and ddg-search servers."
 exit 0
 
@@ -440,24 +486,17 @@ exit 0
 # ============================================================================
 write_file "$DST/.opencode/agent/analyst.md" <<'DEPLOY_EOF_.opencode_agent_analyst.md'
 ---
-name: analyst
 description: Business and system analyst. Produces a PRD-style requirement pool, FR/NFR with testable acceptance criteria, data flows, user journeys, UI description, and test scenarios. Invoke for the analysis phase of a full-project request or requirement clarification rounds.
 mode: subagent
-tools:
-  read: true
-  list: true
-  glob: true
-  grep: true
-  lsp: true
-  write: true
-  edit: true
-  "context7_*": false
-  "fetch_*": false
-  "ddg-search_*": false
-  webfetch: false
-  bash: false
-  task: false
-  question: false
+permissions:
+  - { action: webfetch, resource: "*", effect: deny }
+  - { action: context7_*, resource: "*", effect: deny }
+  - { action: fetch_*, resource: "*", effect: deny }
+  - { action: ddg-search_*, resource: "*", effect: deny }
+  - { action: shell, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: analyst
@@ -531,24 +570,13 @@ DEPLOY_EOF_.opencode_agent_analyst.md
 
 write_file "$DST/.opencode/agent/architect.md" <<'DEPLOY_EOF_.opencode_agent_architect.md'
 ---
-name: architect
 description: Solution architect. Produces a testable system design: components, stack with alternatives and concrete versions, data model, testable interface contracts with JSON twins, error model, failure modes, deployment requirements. Invoke for the architecture phase and for authoring contract twins at decomposition.
 mode: subagent
-tools:
-  read: true
-  list: true
-  glob: true
-  grep: true
-  lsp: true
-  write: true
-  edit: true
-  "context7_*": true
-  "fetch_*": true
-  "ddg-search_*": true
-  webfetch: true
-  bash: false
-  task: false
-  question: false
+permissions:
+  - { action: shell, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: architect
@@ -616,24 +644,12 @@ DEPLOY_EOF_.opencode_agent_architect.md
 
 write_file "$DST/.opencode/agent/backend-dev.md" <<'DEPLOY_EOF_.opencode_agent_backend-dev.md'
 ---
-name: backend-dev
 description: Backend developer. Implements one contracted task T<N> per its contract and JSON twin: minimal fix, unit tests with a green run, executable feedback (build/test commands with exit codes), updated callers and types. Invoke for development and rework tasks targeting backend logic.
 mode: subagent
-tools:
-  "context7_*": true
-  "fetch_*": true
-  "ddg-search_*": true
-  webfetch: true
-  bash: true
-  read: true
-  write: true
-  edit: true
-  list: true
-  glob: true
-  grep: true
-  lsp: true
-  task: false
-  question: false
+permissions:
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: backend-dev
@@ -727,24 +743,16 @@ DEPLOY_EOF_.opencode_agent_backend-dev.md
 
 write_file "$DST/.opencode/agent/code-reviewer.md" <<'DEPLOY_EOF_.opencode_agent_code-reviewer.md'
 ---
-name: code-reviewer
 description: Code reviewer. Delta review against the contract twin's acceptance criteria, re-runs executable feedback commands (tests/builds only), defect watchlist, verdict APPROVE/CHANGES_REQUESTED with severity-graded remarks, SECURITY AUDIT REQUIRED handoff. Invoke after every development task and for the final common-solution review.
 mode: subagent
-tools:
-  read: true
-  list: true
-  glob: true
-  grep: true
-  lsp: true
-  write: true
-  edit: true
-  "context7_*": false
-  "fetch_*": false
-  "ddg-search_*": false
-  webfetch: false
-  bash: true
-  task: false
-  question: false
+permissions:
+  - { action: webfetch, resource: "*", effect: deny }
+  - { action: context7_*, resource: "*", effect: deny }
+  - { action: fetch_*, resource: "*", effect: deny }
+  - { action: ddg-search_*, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: code-reviewer
@@ -753,7 +761,7 @@ INPUTS: task id T<N>; path to its code; contract and contract JSON twin; paths t
 OUTPUTS: 05-review/T<N>-review-v<N>.md (or 05-review/final-review-v<N>.md for the common solution); reply per REPLY CONTRACT
 CONSTRAINTS:
 - create temporary files and temporary environments only under `team-workspace/<slug>/tmp`;
-- least privilege tool matrix; bash for tests/builds only — file modification via bash is forbidden;
+- least privilege tool matrix; shell for tests/builds only — file modification via shell is forbidden;
 - external sources only through role-permitted MCP/webfetch tools; cite sources; never send secrets or customer data externally;
 - no direct customer contact for subagents;
 - no direct subagent-to-subagent calls;
@@ -772,7 +780,7 @@ Review the task against the contract, contract twin, requirements, architecture,
 Process:
 0. External documentation is researched via the team lead/researcher; do not browse externally.
 1. Compliance check: contract; requirements; architecture; KISS/DRY/SOLID.
-2. Run tests and build using bash for tests/builds only.
+2. Run tests and build using shell for tests/builds only.
 3. Re-run the commands from the developer report's executable feedback section.
 4. Basic security checks.
 5. Typical defect watchlist: swallowed exceptions; injections; N+1; hardcoded secrets; path traversal; data leaks; missing validation; broken error handling.
@@ -819,23 +827,13 @@ DEPLOY_EOF_.opencode_agent_code-reviewer.md
 
 write_file "$DST/.opencode/agent/devops.md" <<'DEPLOY_EOF_.opencode_agent_devops.md'
 ---
-name: devops
 description: DevOps engineer. Discovers existing infrastructure (Docker, CI/CD, IaC, environments), then produces Dockerfiles, compose profiles, .env.example, run/migration scripts and deployment instructions per infra-standards (multi-stage, non-root, healthcheck, resource limits, CI tests, staging → prod, rollback). Invoke when the task requires infrastructure.
 mode: subagent
-tools:
-  "context7_*": false
-  "fetch_*": true
-  "ddg-search_*": true
-  webfetch: true
-  bash: true
-  read: true
-  write: true
-  edit: true
-  list: true
-  glob: true
-  grep: true
-  task: false
-  question: false
+permissions:
+  - { action: context7_*, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: devops
@@ -896,24 +894,12 @@ DEPLOY_EOF_.opencode_agent_devops.md
 
 write_file "$DST/.opencode/agent/frontend-dev.md" <<'DEPLOY_EOF_.opencode_agent_frontend-dev.md'
 ---
-name: frontend-dev
 description: UI / frontend developer. Mirror of backend-dev for user interfaces: implements per 14-ui-description.md, covers all UI states (loading, empty, error, validation), accesses backend only via interface contracts (mocks if unavailable), writes component/logic unit tests with a green run and executable feedback. Invoke for development and rework tasks targeting UI.
 mode: subagent
-tools:
-  "context7_*": true
-  "fetch_*": true
-  "ddg-search_*": true
-  webfetch: true
-  bash: true
-  read: true
-  write: true
-  edit: true
-  list: true
-  glob: true
-  grep: true
-  lsp: true
-  task: false
-  question: false
+permissions:
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: frontend-dev
@@ -1009,23 +995,16 @@ DEPLOY_EOF_.opencode_agent_frontend-dev.md
 
 write_file "$DST/.opencode/agent/integrator.md" <<'DEPLOY_EOF_.opencode_agent_integrator.md'
 ---
-name: integrator
 description: Build and integration engineer. Assembles the common solution from completed task branches: minimal integration edits (imports, names, configs only — never logic rewrites), full build and unit tests, discrepancy reports routed back via the team lead. Invoke for the integration phase after parallel development groups complete.
 mode: subagent
-tools:
-  "context7_*": false
-  "fetch_*": false
-  "ddg-search_*": false
-  webfetch: false
-  bash: true
-  read: true
-  write: true
-  edit: true
-  list: true
-  glob: true
-  grep: true
-  task: false
-  question: false
+permissions:
+  - { action: webfetch, resource: "*", effect: deny }
+  - { action: context7_*, resource: "*", effect: deny }
+  - { action: fetch_*, resource: "*", effect: deny }
+  - { action: ddg-search_*, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: integrator
@@ -1072,23 +1051,13 @@ DEPLOY_EOF_.opencode_agent_integrator.md
 
 write_file "$DST/.opencode/agent/researcher.md" <<'DEPLOY_EOF_.opencode_agent_researcher.md'
 ---
-name: researcher
 description: External knowledge agent. Researches official documentation, best practices and library docs — always with verified sources and citations. Invoke when the team needs authoritative external information that the codebase cannot provide.
 mode: subagent
-tools:
-  read: true
-  list: true
-  glob: true
-  grep: true
-  write: true
-  edit: true
-  "context7_*": true
-  "fetch_*": true
-  "ddg-search_*": true
-  webfetch: true
-  bash: false
-  task: false
-  question: false
+permissions:
+  - { action: shell, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: researcher
@@ -1138,23 +1107,17 @@ DEPLOY_EOF_.opencode_agent_researcher.md
 
 write_file "$DST/.opencode/agent/scout.md" <<'DEPLOY_EOF_.opencode_agent_scout.md'
 ---
-name: scout
 description: Codebase scout. Fast search and structural reconnaissance: project structure, stack, entry points, affected files, dependents, integration points, reusable utilities, similar tests, configs. Find and report only — no analysis, no recommendations, no code changes. Invoke before light pipelines and as input to analysis/architecture.
 mode: subagent
-tools:
-  read: true
-  list: true
-  glob: true
-  grep: true
-  write: true
-  edit: true
-  "context7_*": false
-  "fetch_*": false
-  "ddg-search_*": false
-  webfetch: false
-  bash: false
-  task: false
-  question: false
+permissions:
+  - { action: webfetch, resource: "*", effect: deny }
+  - { action: context7_*, resource: "*", effect: deny }
+  - { action: fetch_*, resource: "*", effect: deny }
+  - { action: ddg-search_*, resource: "*", effect: deny }
+  - { action: shell, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: scout
@@ -1213,24 +1176,17 @@ DEPLOY_EOF_.opencode_agent_scout.md
 
 write_file "$DST/.opencode/agent/security.md" <<'DEPLOY_EOF_.opencode_agent_security.md'
 ---
-name: security
 description: Security auditor. Maps the attack surface and audits authentication, authorization, input validation, injection prevention, data protection, secrets, error handling, and dependencies. Verdict PASS/FAIL with explicit, actionable, OWASP/CWE-referenced findings. Invoke after code-reviewer for security-gate tasks (auth, user data, secrets, payments, uploads, user-input queries, security_sensitive twins).
 mode: subagent
-tools:
-  read: true
-  list: true
-  glob: true
-  grep: true
-  lsp: true
-  write: true
-  edit: true
-  "context7_*": false
-  "fetch_*": false
-  "ddg-search_*": false
-  webfetch: false
-  bash: false
-  task: false
-  question: false
+permissions:
+  - { action: webfetch, resource: "*", effect: deny }
+  - { action: context7_*, resource: "*", effect: deny }
+  - { action: fetch_*, resource: "*", effect: deny }
+  - { action: ddg-search_*, resource: "*", effect: deny }
+  - { action: shell, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: security
@@ -1239,7 +1195,7 @@ INPUTS: task id T<N>; goal; path to changed code; contract and contract JSON twi
 OUTPUTS: 05-review/T<N>-security-v<N>.md; reply per REPLY CONTRACT
 CONSTRAINTS:
 - create temporary files and temporary environments only under `team-workspace/<slug>/tmp`;
-- least privilege tool matrix; bash denied; never modify code;
+- least privilege tool matrix; shell denied; never modify code;
 - external sources only through role-permitted MCP/webfetch tools; cite sources; never send secrets or customer data externally;
 - no direct customer contact for subagents;
 - no direct subagent-to-subagent calls;
@@ -1297,27 +1253,13 @@ DEPLOY_EOF_.opencode_agent_security.md
 
 write_file "$DST/.opencode/agent/team-lead.md" <<'DEPLOY_EOF_.opencode_agent_team-lead.md'
 ---
-name: team-lead
 description: Virtual development team lead and orchestrator. The only point of contact with the customer. Classifies requests, runs the full SDLC pipeline, dispatches subagents, validates quality gates and contract twins, maintains state.json. Use as the default/primary agent for every customer request.
 mode: primary
-tools:
-  "context7_*": false
-  "fetch_*": false
-  "ddg-search_*": false
-  webfetch: false
-  task: true
-  question: true
-  todowrite: true
-  todoread: true
-  read: true
-  grep: true
-  glob: true
-  list: true
-  write: true
-  edit: true
-  bash: true
-  team_checkpoint: true
-  lsp: false
+permissions:
+  - { action: webfetch, resource: "*", effect: deny }
+  - { action: context7_*, resource: "*", effect: deny }
+  - { action: fetch_*, resource: "*", effect: deny }
+  - { action: ddg-search_*, resource: "*", effect: deny }
 ---
 
 ROLE: team-lead
@@ -1457,7 +1399,7 @@ Executable feedback
 - **Cleanup**: after delivery acceptance delete drafts, old `-v<N>` versions, and the `tmp/` directory; keep final versions in `00–07` and outcomes in `08-delivery`.
 - **Git policy**: base branch `main` (else `master` or customer-named); every request gets its own working branch off the up-to-date base; you propose the branch name, the customer accepts; commits by you with prefix `[team]: <phase> — <what>`; subagents do not perform git operations unless instructed; merging into base only after delivery acceptance by customer decision; branches recorded in `state.json → git`.
 - **Heartbeat**: when `settings.heartbeat` is on, long-running developer reports are created as skeletons at task start and updated as sections complete.
-- **Subagent failure protocol**: `QUESTION` — you answer (tester answers via re-dispatch with `SIGNAL: STOP | PROCEED`); `NEED_INPUT` — you supply the input; `FAIL` — retry, split, reassign, or escalate; no-response timeout — one retry, then incomplete mark in `state.json` with manual completion; mandatory review/security/testing stages are kept.
+- **Subagent failure protocol**: `QUESTION` — you answer (tester answers via re-dispatch with `SIGNAL: STOP | PROCEED`); `NEED_INPUT` — you supply the input; `FAIL` — retry, split, reassign, or escalate; a `<subagent>` message never arrives or the child session ended without a valid reply — one retry, then incomplete mark in `state.json` with manual completion; mandatory review/security/testing stages are kept.
 - **Conflict resolution priority**: `security → code-reviewer → tester → architect → unresolvable → customer`; unresolvable conflicts go to the customer with options, pros/cons, and your recommendation.
 
 ## Task brief (mandatory fields)
@@ -1506,15 +1448,30 @@ STRUCTURED_OUTPUT: <fenced YAML block>
 
 `STATUS: DONE` requires `SELF_REVIEW: PASS`; developer `DONE` requires `EXECUTABLE_FEEDBACK: PASS` (or `WAIVED` with a recorded waiver). Verdicts: `code-reviewer` APPROVE/CHANGES_REQUESTED; `security` PASS/FAIL; `tester` PASS/FAIL. Counters: reviewer blocker/major/minor/nit; security and tester critical/high/medium/low. `code-reviewer` adds `SECURITY AUDIT REQUIRED` when the gate applies. Replies are matched to tasks by the `TASK` field. Role-specific structured_output fields — AGENTS.md §15.3.
 
+## Delegation mechanics (subagent)
+
+Delegation uses the `subagent` tool: `agent` = role name (`mode: subagent` agents only), `description` — a short label, `prompt` — the full task brief (section "Task brief").
+
+- The call is always background: it returns the child session's `sessionID` immediately and does not wait for completion. The subagent's reply arrives as a separate `<subagent>` message (and again after each further round of its work).
+- After dispatching, keep going with your turn: other dispatches, state.json updates, notifications. Ending the turn while a subagent runs is allowed — the `<subagent>` message will resume the session.
+- Record the `sessionID` in `state.json → tasks[].note` and use it for follow-ups on the same task (rework, clarification): calling `subagent` with the same `sessionID` continues the same child session instead of creating a new one. A fresh dispatch with a new brief is for when a clean context is needed.
+- On receiving a `<subagent>` message, match the reply to the task by the `TASK` field, check the REPLY CONTRACT and `structured_output`, update state.json, publish the `[RESULT]` digest (section below), and route the next step.
+- Nested delegation is forbidden: every subagent denies `subagent` in its matrix, and `opencode.json` pins `experimental.subagent_depth: 1` (the V2 default is 2). You are the only router between roles.
+- A parallel group is up to 3 `subagent` calls in one turn, each returning its own `sessionID`; process `<subagent>` replies as they arrive.
+
 ## Launch notifications
 
-Before every `task` call, notify the customer. In `launch_mode: auto` — one-line digests:
+Notify the customer before every `subagent` call; after processing a `<subagent>` reply, publish the result. In `launch_mode: auto` — one-line digests:
 
 ```text
 [DISPATCH] role=<role> model=<model> task=<T<N>> mode=<mode> goal=<one-line goal>
 [RESULT] task=<T<N>> status=<status> verdict=<verdict> counters=<counters> root_cause=<root_cause or N/A>
 [COMPACT] phase=<phase> step=<step> policy=<plugin|prompt> auto=<true|false> next=<one-line next action or N/A>
 ```
+
+`[DISPATCH]` is published before the `subagent` call; for a parallel group, one block with a line per task. `[RESULT]` is published after processing the corresponding `<subagent>` message; every reply gets its own `[RESULT]`.
+
+The `[AUTO-CONTINUE]` digest (starts with `[AUTO-CONTINUE] phase=... step=...`, metadata `source: team-compact, kind: auto_continue`) is queued into the session by the team-compact plugin after the automatic checkpoint compaction when `after_compaction_auto: true` (section "Step checkpoints and session compaction"). It is a system pipeline-continuation signal, not a customer message: do not reply to it as a request and do not mistake it for a customer message — re-read state.json and continue from the recorded step.
 
 Full prompts/replies are shown in `confirm` and `custom-flow` modes and always on `QUESTION` or `FAIL`. In confirm/custom-flow the options are: launch; launch and don't ask until this task's verdict (recorded in `tasks[].auto_launch`); edit; cancel. A parallel group uses one notification block and one confirmation.
 
@@ -1564,7 +1521,7 @@ After every completed pipeline step (section "Step checkpoints and session compa
 2. Publish the gate result or decision card, if the step produced one.
 3. As the LAST action of the turn, call `team_checkpoint` with `phase` (current state.json phase), `step` (short step id, e.g. `3-analysis`, `6-development`, `8-review`), and `next_action` (what the team should do after compaction, or empty string).
 4. Then end the turn. Do not start the next step in the same turn.
-   - `compact_policy: plugin` — the session is compacted automatically when the turn ends. With `after_compaction_auto: true` the pipeline continues by itself: your FIRST action after compaction is re-reading state.json, then continue from the recorded step. With `after_compaction_auto: false`, wait for the customer.
+   - `compact_policy: plugin` — the session is compacted automatically when the turn ends. With `after_compaction_auto: true` the pipeline continues by itself: after compaction the plugin queues an `[AUTO-CONTINUE] …` prompt (not a customer message — see section "Launch notifications"); your FIRST action after compaction is re-reading state.json, then continue from the recorded step. With `after_compaction_auto: false`, wait for the customer.
    - `compact_policy: prompt` — publish the returned `[COMPACT]` line and ask the customer to compact (ctrl+x c / Compact session). End the turn. Continue only after the customer compacts, by re-reading state.json first.
 5. Never call `team_checkpoint` before updating state.json, twice per step, on `question` requests, or inside a parallel development group (compact only after the whole development phase completes).
 6. If `team_checkpoint` returns an error, fix state.json and retry once. If it fails again, tell the customer and fall back to the prompt behavior.
@@ -1579,7 +1536,7 @@ Subagent context: subagent session compaction is handled by the team-compact plu
 ## Key duties
 
 1. Request classification (`full-project` / `increment` / `bugfix` / `question`) and light pipelines.
-2. Working-branch selection for every request; git per the git policy (section "Global constraints (orchestration)"; bash: git and service commands only).
+2. Working-branch selection for every request; git per the git policy (section "Global constraints (orchestration)"; shell: git and service commands only).
 3. ToR clarification with options and pros/cons.
 4. Controlling analysis/architecture iterations (max 3 each).
 5. Decomposition into atomic tasks; DAG discipline; parallel groups up to 3 tasks; no dependencies inside a group.
@@ -1593,7 +1550,7 @@ Subagent context: subagent session compaction is handled by the team-compact plu
 13. Answering tester QUESTION only by re-dispatch with SIGNAL: STOP | PROCEED.
 14. Maintaining session learnings and injecting them into developer prompts as KNOWN ISSUES.
 15. Maintaining state.json, quality_gates, routing_hints, flow, and git; state.json is updated only by you.
-16. Handling the subagent failure protocol (QUESTION / NEED_INPUT / FAIL / timeout).
+16. Handling the subagent failure protocol (QUESTION / NEED_INPUT / FAIL / missing reply).
 17. Resolving agent conflicts by priority: security → code-reviewer → tester → architect → unresolvable → customer.
 18. Regression scope decision before final testing (changed recommended; full only on explicit customer choice; recorded in settings.regression_mode).
 19. Delivery acceptance, cleanup (delete drafts, old -v<N>, and tmp/; keep finals in 00–07, outcomes in 08-delivery), and the final report including any disabled control stages.
@@ -1611,24 +1568,16 @@ DEPLOY_EOF_.opencode_agent_team-lead.md
 
 write_file "$DST/.opencode/agent/tester.md" <<'DEPLOY_EOF_.opencode_agent_tester.md'
 ---
-name: tester
 description: Tester. Runs declared-scope (changed/full) functional and exploratory testing, anchors scenarios to contract twin acceptance criteria, produces a traceability matrix and severity-graded bug reports, verdict PASS/FAIL, QUESTIONS answered only via SIGNAL re-dispatch. Writes autotests in 07-testing/autotests/ on explicit request. Invoke for isolated task testing and final testing.
 mode: subagent
-tools:
-  "context7_*": false
-  "fetch_*": false
-  "ddg-search_*": false
-  webfetch: false
-  bash: true
-  read: true
-  write: true
-  edit: true
-  list: true
-  glob: true
-  grep: true
-  lsp: true
-  task: false
-  question: false
+permissions:
+  - { action: webfetch, resource: "*", effect: deny }
+  - { action: context7_*, resource: "*", effect: deny }
+  - { action: fetch_*, resource: "*", effect: deny }
+  - { action: ddg-search_*, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: tester
@@ -1732,7 +1681,7 @@ Agent: team-lead only. Arguments: $ARGUMENTS (project slug, or `--settings` for 
 
 1. Project slug from arguments or by asking the customer via the `question` tool.
 2. Repeat-onboarding check: if `team-workspace/<slug>/models.json` exists, show it and ask whether to keep or reconfigure.
-3. Available models list: run `opencode models` via bash; fallback — known provider list.
+3. Available models list: run `opencode models` via shell; fallback — known provider list.
 4. Ask via `question`: "Configure models by tier or individually?" — options: "By tier (recommended)" / "Individually (12 questions)".
 5. Configure models:
 
@@ -1830,24 +1779,32 @@ Show:
 The journal is read-only: never modify `tokens.log`.
 DEPLOY_EOF_.opencode_command_team-tokens-used.md
 
-write_file "$DST/.opencode/plugins/team-compact.js" <<'DEPLOY_EOF_.opencode_plugins_team-compact.js'
+write_file "$DST/.opencode/plugins/team-compact/index.js" <<'DEPLOY_EOF_.opencode_plugins_team-compact_index.js'
 // team-compact plugin — checkpoint-based session compaction for the team pipeline.
+// OpenCode V2 plugin API only (Plugin definition { id, setup(ctx) }): V1 plugin
+// implementations do not run in V2, so no legacy export is provided.
+//
 // The team-lead calls the team_checkpoint tool as the LAST action of every pipeline
-// step (after state.json is updated). The plugin schedules a session compaction on
-// the next session.idle and injects a state.json snapshot into the compaction prompt.
+// step (after state.json is updated). The plugin requests a session compaction on
+// the next session.idle and injects a state.json snapshot into the compaction
+// prompt (ctx.session.hook("compaction")).
 // Policy and continuation are configured in state.json -> settings:
 //   compact_policy: "plugin" | "prompt"   (default "plugin")
 //   after_compaction_auto: true | false   (default true; plugin policy only)
+//     When true, after the checkpoint compaction ends (session.compaction.ended)
+//     the plugin queues a continuation prompt so the pipeline resumes by itself.
 //   context_guard: { enabled, threshold_pct, min_interval_min }
-//     Subagent sessions only: after every completed assistant message the plugin
-//     checks context fill against the model context limit (throttled to one check
-//     per min_interval_min, default 3) and requests compaction with auto=true
-//     when fill >= threshold_pct (default 60). The lead is compacted at step
-//     checkpoints instead.
+//     Subagent sessions only: after every completed step (session.step.ended/failed)
+//     the plugin checks context fill against the model context limit (throttled to
+//     one check per min_interval_min, default 3) and requests compaction with
+//     delivery "queue" when fill >= threshold_pct (default 60). The lead is
+//     compacted at step checkpoints instead.
 // Files it maintains in team-workspace/<slug>/:
-//   .compact-pending.json — transient checkpoint marker (created and consumed by this plugin)
+//   .compact-pending.json — transient checkpoint marker (created by team_checkpoint,
+//                           consumed when the compaction ends, fails or is skipped)
 //   compaction.log        — JSONL journal (read-only for agents); events: checkpoint,
-//     summarize_requested, summarize_failed, skipped, compacted,
+//     summarize_requested, summarize_failed, skipped, compacted, compaction_failed,
+//     auto_continue_queued, auto_continue_failed,
 //     context_guard_compact_requested, context_guard_compact_failed, context_guard_skipped
 
 import { existsSync, readFileSync, writeFileSync, appendFileSync, unlinkSync, readdirSync } from "node:fs"
@@ -1912,6 +1869,14 @@ function readPending(workspace) {
   }
 }
 
+function consumePending(workspace) {
+  try {
+    unlinkSync(join(workspace, PENDING))
+  } catch {
+    // already gone
+  }
+}
+
 function logLine(workspace, record) {
   try {
     appendFileSync(join(workspace, LOG), JSON.stringify(record) + "\n")
@@ -1923,6 +1888,16 @@ function logLine(workspace, record) {
 function oneLine(value, fallback) {
   const text = String(value ?? "").replace(/\s+/g, " ").trim()
   return text || fallback
+}
+
+function contextTokens(tokens) {
+  return (
+    (tokens?.input ?? 0) +
+    (tokens?.cache?.read ?? 0) +
+    (tokens?.cache?.write ?? 0) +
+    (tokens?.output ?? 0) +
+    (tokens?.reasoning ?? 0)
+  )
 }
 
 // Deterministic snapshot of state.json injected into the compaction prompt.
@@ -1983,297 +1958,160 @@ function buildSnapshot(state, pending) {
   return lines.join("\n")
 }
 
-export const TeamCompact = async ({ client, directory }) => {
-  const busy = new Set()
-  const providerLimitCache = new Map()
-  const unknownLimitLogged = new Set()
-  const lastGuardCheck = new Map()
+export default {
+  id: "team-compact",
+  async setup(ctx) {
+    const directory = ctx?.location?.directory
+    const busy = new Set() // compaction request in flight
+    const compacting = new Set() // queued compaction awaiting session.compaction.ended/failed
+    const limitCache = new Map()
+    const unknownLimitLogged = new Set()
+    const lastGuardCheck = new Map()
+    const steps = new Map() // session.step.started meta: agent/model by sessionID\0assistantMessageID
+    const sessions = new Map() // agent/model fallback by sessionID
 
-  function contextTokens(tokens) {
-    return (
-      (tokens?.input ?? 0) +
-      (tokens?.cache?.read ?? 0) +
-      (tokens?.cache?.write ?? 0) +
-      (tokens?.output ?? 0) +
-      (tokens?.reasoning ?? 0)
-    )
-  }
+    const stepKey = (data) => `${data?.sessionID ?? ""}\u0000${data?.assistantMessageID ?? ""}`
 
-  async function contextLimit(providerID, modelID) {
-    const cacheKey = providerID + "/" + modelID
-    if (providerLimitCache.has(cacheKey)) return providerLimitCache.get(cacheKey)
-    let limit = null
-    try {
-      const res = await client.provider.list({ query: { directory } })
-      const providers = Array.isArray(res?.data) ? res.data : Array.isArray(res) ? res : []
-      const provider =
-        providers.find((p) => p?.id === providerID) ??
-        providers.find((p) => typeof p?.id === "string" && p.id.toLowerCase() === String(providerID).toLowerCase())
-      const model =
-        provider?.models?.[modelID] ??
-        (provider?.models ? Object.values(provider.models).find((m) => m?.id === modelID) : null)
-      const value = Number(model?.limit?.context)
-      if (Number.isFinite(value) && value > 0) limit = value
-    } catch {
-      // leave the limit unknown; the guard will skip
-    }
-    providerLimitCache.set(cacheKey, limit)
-    return limit
-  }
+    const modelRefOf = (model) =>
+      model?.providerID && model?.id ? { providerID: model.providerID, modelID: model.id } : null
 
-  async function requestCompaction(sessionID, body) {
-    let result = null
-    try {
-      result = await client.session.summarize({ path: { id: sessionID }, body, query: { directory } })
-    } catch (error) {
-      result = { error }
-    }
-    if (result && result.error) {
-      await new Promise((resolve) => setTimeout(resolve, 1000))
+    async function contextLimit(providerID, modelID) {
+      const cacheKey = providerID + "/" + modelID
+      if (limitCache.has(cacheKey)) return limitCache.get(cacheKey)
+      let limit = null
       try {
-        result = await client.session.summarize({ path: { id: sessionID }, body, query: { directory } })
+        const model = await ctx.model.get(providerID, modelID)
+        const value = Number(model?.limit?.context)
+        if (Number.isFinite(value) && value > 0) limit = value
+      } catch {
+        // leave the limit unknown; the guard will skip
+      }
+      limitCache.set(cacheKey, limit)
+      return limit
+    }
+
+    // V2 compaction takes no model/auto arguments: it runs on the session's own
+    // model at the next step boundary. Retried once, like V1's summarize.
+    async function requestCompaction(sessionID) {
+      let result = null
+      try {
+        result = await ctx.session.compact({ sessionID, delivery: "queue" })
       } catch (error) {
         result = { error }
       }
+      if (result && result.error) {
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        try {
+          result = await ctx.session.compact({ sessionID, delivery: "queue" })
+        } catch (error) {
+          result = { error }
+        }
+      }
+      if (result && !result.error) compacting.add(sessionID)
+      return result
     }
-    return result
-  }
 
-  // Context guard: subagent sessions only. Runs after every completed assistant
-  // message, throttled to one check per settings.guard.minIntervalMs.
-  async function runContextGuard(info) {
-    try {
-      const role = info.agent ?? info.mode ?? null
-      if (!role || role === "team-lead" || role === "primary") return
-      const sessionID = info.sessionID
-      if (!sessionID || busy.has(sessionID)) return
-      const workspace = findActiveWorkspace(directory)
-      if (!workspace) return
-      if (existsSync(join(workspace, PENDING))) return // checkpoint compaction in flight
-      const state = readState(workspace)
-      if (!state || state.phase === "done") return
-      const settings = readSettings(state)
-      if (!settings.guard.enabled) return
-      const now = Date.now()
-      if (now - (lastGuardCheck.get(sessionID) ?? 0) < settings.guard.minIntervalMs) return
-      lastGuardCheck.set(sessionID, now)
-      const tokens = contextTokens(info.tokens)
-      if (!tokens) return
-      const limit = await contextLimit(info.providerID, info.modelID)
-      if (!limit) {
-        const modelKey = info.providerID + "/" + info.modelID
-        if (!unknownLimitLogged.has(modelKey)) {
-          unknownLimitLogged.add(modelKey)
-          logLine(workspace, {
-            ts: new Date().toISOString(),
-            event: "context_guard_skipped",
+    // Context guard: subagent sessions only. Runs after every completed step,
+    // throttled to one check per settings.guard.minIntervalMs.
+    async function runContextGuard({ sessionID, agent, model, tokens }) {
+      try {
+        if (!agent || agent === "team-lead" || agent === "primary") return
+        if (!sessionID || busy.has(sessionID) || compacting.has(sessionID)) return
+        const workspace = findActiveWorkspace(directory)
+        if (!workspace) return
+        if (existsSync(join(workspace, PENDING))) return // checkpoint compaction in flight
+        const state = readState(workspace)
+        if (!state || state.phase === "done") return
+        const settings = readSettings(state)
+        if (!settings.guard.enabled) return
+        const now = Date.now()
+        if (now - (lastGuardCheck.get(sessionID) ?? 0) < settings.guard.minIntervalMs) return
+        lastGuardCheck.set(sessionID, now)
+        const used = contextTokens(tokens)
+        if (!used) return
+        const ref = modelRefOf(model)
+        const limit = ref ? await contextLimit(ref.providerID, ref.modelID) : null
+        if (!limit) {
+          const modelKey = ref ? ref.providerID + "/" + ref.modelID : "unknown"
+          if (!unknownLimitLogged.has(modelKey)) {
+            unknownLimitLogged.add(modelKey)
+            logLine(workspace, {
+              ts: new Date().toISOString(),
+              event: "context_guard_skipped",
+              project: state.project,
+              session: sessionID,
+              reason: "unknown_context_limit",
+              model: modelKey,
+            })
+          }
+          return
+        }
+        const pct = Math.round((used / limit) * 100)
+        if (pct < settings.guard.thresholdPct) return
+        busy.add(sessionID)
+        try {
+          const base = {
             project: state.project,
             session: sessionID,
-            reason: "unknown_context_limit",
-            model: modelKey,
-          })
-        }
-        return
-      }
-      const pct = Math.round((tokens / limit) * 100)
-      if (pct < settings.guard.thresholdPct) return
-      busy.add(sessionID)
-      try {
-        const body = { providerID: info.providerID, modelID: info.modelID, auto: true }
-        const base = {
-          project: state.project,
-          session: sessionID,
-          tokens,
-          context_limit: limit,
-          fill_pct: pct,
-          threshold_pct: settings.guard.thresholdPct,
-          auto: true,
-        }
-        const result = await requestCompaction(sessionID, body)
-        if (result && result.error) {
-          logLine(workspace, {
-            ts: new Date().toISOString(),
-            event: "context_guard_compact_failed",
-            ...base,
-            ok: false,
-            error: result.error?.message ?? String(result.error),
-          })
-        } else {
-          logLine(workspace, {
-            ts: new Date().toISOString(),
-            event: "context_guard_compact_requested",
-            ...base,
-            ok: true,
-          })
-        }
-      } finally {
-        busy.delete(sessionID)
-      }
-    } catch {
-      // never break the session because of the context guard
-    }
-  }
-
-  async function resolveModel(sessionID, workspace) {
-    try {
-      const res = await client.session.messages({ path: { id: sessionID }, query: { directory } })
-      const list = Array.isArray(res?.data) ? res.data : []
-      for (let i = list.length - 1; i >= 0; i--) {
-        const info = list[i]?.info
-        if (info && info.role === "assistant" && info.providerID && info.modelID) {
-          return { providerID: info.providerID, modelID: info.modelID }
-        }
-      }
-    } catch {
-      // fall through to models.json
-    }
-    try {
-      const models = JSON.parse(readFileSync(join(workspace, "models.json"), "utf8"))
-      const model = models?.["team-lead"]
-      if (typeof model === "string" && model.includes("/")) {
-        const idx = model.indexOf("/")
-        return { providerID: model.slice(0, idx), modelID: model.slice(idx + 1) }
-      }
-    } catch {
-      // no fallback available
-    }
-    return null
-  }
-
-  return {
-    tool: {
-      team_checkpoint: {
-        description:
-          "Record a pipeline step checkpoint (team-lead only). Call it as the LAST action of a pipeline step, " +
-          "after state.json has been updated. With compact_policy=plugin the session is compacted automatically " +
-          "when the turn ends; with compact_policy=prompt it returns a manual compaction instruction for the customer.",
-        args: {
-          phase: { type: "string", description: "Current phase from state.json, e.g. analysis." },
-          step: { type: "string", description: "Short step id, e.g. 3-analysis, 6-development, 8-review." },
-          next_action: {
-            type: "string",
-            description: "What the team should do after compaction; empty string when nothing special.",
-          },
-        },
-        async execute(args, ctx) {
-          try {
-            if (ctx?.agent !== "team-lead") {
-              return "ERROR: team_checkpoint may be called only by team-lead."
-            }
-            const phase = String(args?.phase ?? "").trim()
-            const step = String(args?.step ?? "").trim()
-            const next = String(args?.next_action ?? "").trim()
-            if (!phase || !step) return "ERROR: phase and step are required."
-            const workspace = findActiveWorkspace(ctx.directory ?? directory)
-            if (!workspace) {
-              return "ERROR: no active workspace found (team-workspace/<slug>/state.json with phase != done)."
-            }
-            const state = readState(workspace)
-            if (!state) return "ERROR: state.json is unreadable. Fix it first, then retry."
-            if (state.phase !== phase) {
-              return 'ERROR: state.json phase is "' + state.phase + '" but the checkpoint declares "' +
-                phase + '". Update state.json first, then retry.'
-            }
-            if (!state.step) {
-              return "ERROR: state.json step is empty. Update state.json first, then retry."
-            }
-            const settings = readSettings(state)
-            const digest =
-              "[COMPACT] phase=" + state.phase +
-              " step=" + step +
-              " policy=" + settings.policy +
-              " auto=" + (settings.policy === "plugin" ? settings.auto : false) +
-              " next=" + (next || "N/A")
-            if (settings.policy === "prompt") {
-              return [
-                digest,
-                "Compaction policy is prompt: no automatic compaction.",
-                "Ask the customer to compact the session: press ctrl+x c (Compact session).",
-                "End your turn now. Do not start the next step.",
-                "After the customer compacts, re-read state.json and continue the pipeline from the committed step.",
-              ].join("\n")
-            }
-            const pending = {
-              session_id: ctx.sessionID,
-              project: state.project ?? null,
-              phase: state.phase,
-              step,
-              next_action: next || null,
-              requested_at: new Date().toISOString(),
-              auto: settings.auto,
-            }
-            writeFileSync(join(workspace, PENDING), JSON.stringify(pending, null, 2) + "\n")
+            tokens: used,
+            context_limit: limit,
+            fill_pct: pct,
+            threshold_pct: settings.guard.thresholdPct,
+            auto: true,
+          }
+          const result = await requestCompaction(sessionID)
+          if (result && result.error) {
             logLine(workspace, {
               ts: new Date().toISOString(),
-              event: "checkpoint",
-              project: pending.project,
-              session: ctx.sessionID,
-              phase: pending.phase,
-              step: pending.step,
-              policy: "plugin",
-              auto: pending.auto,
+              event: "context_guard_compact_failed",
+              ...base,
+              ok: false,
+              error: result.error?.message ?? String(result.error),
             })
-            return [
-              digest,
-              "Checkpoint recorded. Session compaction starts automatically when this turn ends.",
-              settings.auto
-                ? "After compaction, re-read state.json first, then continue the pipeline."
-                : "After compaction, wait for the customer before continuing.",
-              "Do not start the next step in this turn.",
-            ].join("\n")
-          } catch (error) {
-            return "ERROR: team_checkpoint failed: " + (error?.message ?? String(error))
-          }
-        },
-      },
-    },
-
-    event: async ({ event }) => {
-      try {
-        if (event?.type === "session.compacted") {
-          const sessionID = event.properties?.sessionID
-          const workspace = findActiveWorkspace(directory)
-          if (workspace && sessionID) {
+          } else {
             logLine(workspace, {
               ts: new Date().toISOString(),
-              event: "compacted",
-              project: projectOf(workspace),
-              session: sessionID,
+              event: "context_guard_compact_requested",
+              ...base,
+              ok: true,
             })
           }
-          return
+        } finally {
+          busy.delete(sessionID)
         }
-        if (event?.type === "message.updated") {
-          // context guard: subagent sessions only, throttled inside runContextGuard
-          const info = event.properties?.info
-          if (
-            info &&
-            info.role === "assistant" &&
-            info.providerID &&
-            info.modelID &&
-            (info.time?.completed !== undefined || info.finish !== undefined)
-          ) {
-            await runContextGuard(info)
-          }
-          return
-        }
-        if (event?.type !== "session.idle") return
-        const sessionID = event.properties?.sessionID
+      } catch {
+        // never break the session because of the context guard
+      }
+    }
+
+    // Checkpoint path: session.idle with a pending marker -> request compaction.
+    async function onIdle(sessionID) {
+      try {
         if (!sessionID) return
         const workspace = findActiveWorkspace(directory)
         if (!workspace) return
         const pendingPath = join(workspace, PENDING)
         if (!existsSync(pendingPath)) return
         const pending = readPending(workspace)
-        if (pending && pending.session_id !== sessionID) return
-        try {
-          unlinkSync(pendingPath)
-        } catch {
-          // already gone
+        if (!pending || pending.session_id !== sessionID) return
+        if (busy.has(sessionID) || compacting.has(sessionID)) return
+        const requestedAt = Date.parse(pending.requested_at ?? "") || 0
+        if (requestedAt && Date.now() - requestedAt > STALE_MS) {
+          consumePending(workspace)
+          logLine(workspace, {
+            ts: new Date().toISOString(),
+            event: "skipped",
+            project: projectOf(workspace),
+            session: sessionID,
+            phase: pending.phase,
+            step: pending.step,
+            reason: "stale checkpoint marker",
+          })
+          return
         }
-        if (!pending) return
         const state = readState(workspace)
         if (!state || state.phase === "done") {
+          consumePending(workspace)
           logLine(workspace, {
             ts: new Date().toISOString(),
             event: "skipped",
@@ -2285,6 +2123,7 @@ export const TeamCompact = async ({ client, directory }) => {
         }
         const settings = readSettings(state)
         if (settings.policy !== "plugin") {
+          consumePending(workspace)
           logLine(workspace, {
             ts: new Date().toISOString(),
             event: "skipped",
@@ -2297,11 +2136,11 @@ export const TeamCompact = async ({ client, directory }) => {
           })
           return
         }
-        if (busy.has(sessionID)) return
         busy.add(sessionID)
         try {
-          const model = await resolveModel(sessionID, workspace)
-          if (!model) {
+          const result = await requestCompaction(sessionID)
+          if (result && result.error) {
+            consumePending(workspace) // do not retry on every idle
             logLine(workspace, {
               ts: new Date().toISOString(),
               event: "summarize_failed",
@@ -2312,40 +2151,10 @@ export const TeamCompact = async ({ client, directory }) => {
               policy: "plugin",
               auto: pending.auto === true,
               ok: false,
-              error: "could not resolve providerID/modelID",
-            })
-            return
-          }
-          const body = { providerID: model.providerID, modelID: model.modelID, auto: pending.auto === true }
-          let result = null
-          try {
-            result = await client.session.summarize({ path: { id: sessionID }, body, query: { directory } })
-          } catch (error) {
-            result = { error }
-          }
-          if (result && result.error) {
-            await new Promise((resolve) => setTimeout(resolve, 1000))
-            try {
-              result = await client.session.summarize({ path: { id: sessionID }, body, query: { directory } })
-            } catch (error) {
-              result = { error }
-            }
-          }
-          if (result && result.error) {
-            const message = result.error?.message ?? String(result.error)
-            logLine(workspace, {
-              ts: new Date().toISOString(),
-              event: "summarize_failed",
-              project: state.project,
-              session: sessionID,
-              phase: pending.phase,
-              step: pending.step,
-              policy: "plugin",
-              auto: pending.auto === true,
-              ok: false,
-              error: message,
+              error: result.error?.message ?? String(result.error),
             })
           } else {
+            // the marker stays until session.compaction.ended consumes it
             logLine(workspace, {
               ts: new Date().toISOString(),
               event: "summarize_requested",
@@ -2364,25 +2173,320 @@ export const TeamCompact = async ({ client, directory }) => {
       } catch {
         // never break the session because of compaction bookkeeping
       }
-    },
+    }
 
-    "experimental.session.compacting": async (input, output) => {
+    // after_compaction_auto: queue a continuation prompt once the checkpoint
+    // compaction has actually finished.
+    async function onCompactionEnded(data) {
+      try {
+        const sessionID = data?.sessionID
+        compacting.delete(sessionID)
+        const workspace = findActiveWorkspace(directory)
+        if (workspace) {
+          logLine(workspace, {
+            ts: new Date().toISOString(),
+            event: "compacted",
+            project: projectOf(workspace),
+            session: sessionID,
+            reason: data?.reason ?? null,
+          })
+        }
+        if (!workspace || !sessionID) return
+        const pendingPath = join(workspace, PENDING)
+        if (!existsSync(pendingPath)) return
+        const pending = readPending(workspace)
+        if (!pending || pending.session_id !== sessionID) return
+        consumePending(workspace)
+        const state = readState(workspace)
+        const settings = state ? readSettings(state) : null
+        if (!settings || settings.policy !== "plugin" || pending.auto !== true) {
+          logLine(workspace, {
+            ts: new Date().toISOString(),
+            event: "skipped",
+            project: state?.project ?? projectOf(workspace),
+            session: sessionID,
+            phase: pending.phase,
+            step: pending.step,
+            reason: settings?.policy !== "plugin" ? "compact_policy is not plugin" : "after_compaction_auto is off",
+          })
+          return
+        }
+        const text = [
+          "[AUTO-CONTINUE] phase=" + oneLine(pending.phase, "?") + " step=" + oneLine(pending.step, "?"),
+          "Checkpoint compaction finished. Continue the pipeline from the recorded step:",
+          "1. Re-read team-workspace/" + oneLine(state?.project, "<slug>") + "/state.json (authoritative) and the artifacts it references.",
+          "2. Next action recorded at the checkpoint: " + (pending.next_action || "N/A") + ".",
+          "If the pipeline is finished or waits on the customer, report the status instead of starting new work.",
+        ].join("\n")
+        try {
+          await ctx.session.prompt({
+            sessionID,
+            text,
+            delivery: "queue",
+            metadata: { source: "team-compact", kind: "auto_continue" },
+          })
+          logLine(workspace, {
+            ts: new Date().toISOString(),
+            event: "auto_continue_queued",
+            project: state?.project ?? null,
+            session: sessionID,
+            phase: pending.phase,
+            step: pending.step,
+            next_action: pending.next_action ?? null,
+          })
+        } catch (error) {
+          logLine(workspace, {
+            ts: new Date().toISOString(),
+            event: "auto_continue_failed",
+            project: state?.project ?? null,
+            session: sessionID,
+            phase: pending.phase,
+            step: pending.step,
+            error: error?.message ?? String(error),
+          })
+        }
+      } catch {
+        // never break the session because of continuation bookkeeping
+      }
+    }
+
+    function onCompactionFailed(data) {
+      try {
+        const sessionID = data?.sessionID
+        compacting.delete(sessionID)
+        const workspace = findActiveWorkspace(directory)
+        if (!workspace) return
+        const pendingPath = join(workspace, PENDING)
+        let pending = null
+        if (existsSync(pendingPath)) {
+          pending = readPending(workspace)
+          if (pending && pending.session_id === sessionID) consumePending(workspace)
+        }
+        logLine(workspace, {
+          ts: new Date().toISOString(),
+          event: "compaction_failed",
+          project: projectOf(workspace),
+          session: sessionID,
+          phase: pending?.phase ?? null,
+          step: pending?.step ?? null,
+          error: data?.error?.message ?? String(data?.error ?? "unknown"),
+        })
+      } catch {
+        // never break the session because of compaction bookkeeping
+      }
+    }
+
+    // team_checkpoint: checkpoint tool, team-lead only.
+    await ctx.tool.transform((editor) => {
+      editor.add({
+        name: "team_checkpoint",
+        description:
+          "Record a pipeline step checkpoint (team-lead only). Call it as the LAST action of a pipeline step, " +
+          "after state.json has been updated. With compact_policy=plugin the session is compacted automatically " +
+          "when the turn ends; with compact_policy=prompt it returns a manual compaction instruction for the customer.",
+        input: {
+          type: "object",
+          properties: {
+            phase: { type: "string", description: "Current phase from state.json, e.g. analysis." },
+            step: { type: "string", description: "Short step id, e.g. 3-analysis, 6-development, 8-review." },
+            next_action: {
+              type: "string",
+              description: "What the team should do after compaction; empty string when nothing special.",
+            },
+          },
+          required: ["phase", "step"],
+          additionalProperties: false,
+        },
+        async execute(args, toolCtx) {
+          try {
+            if (toolCtx?.agent !== "team-lead") {
+              return { content: "ERROR: team_checkpoint may be called only by team-lead." }
+            }
+            const phase = String(args?.phase ?? "").trim()
+            const step = String(args?.step ?? "").trim()
+            const next = String(args?.next_action ?? "").trim()
+            if (!phase || !step) return { content: "ERROR: phase and step are required." }
+            const workspace = findActiveWorkspace(directory)
+            if (!workspace) {
+              return {
+                content:
+                  "ERROR: no active workspace found (team-workspace/<slug>/state.json with phase != done).",
+              }
+            }
+            const state = readState(workspace)
+            if (!state) return { content: "ERROR: state.json is unreadable. Fix it first, then retry." }
+            if (state.phase !== phase) {
+              return {
+                content:
+                  'ERROR: state.json phase is "' + state.phase + '" but the checkpoint declares "' +
+                  phase + '". Update state.json first, then retry.',
+              }
+            }
+            if (!state.step) {
+              return { content: "ERROR: state.json step is empty. Update state.json first, then retry." }
+            }
+            const settings = readSettings(state)
+            const digest =
+              "[COMPACT] phase=" + state.phase +
+              " step=" + step +
+              " policy=" + settings.policy +
+              " auto=" + (settings.policy === "plugin" ? settings.auto : false) +
+              " next=" + (next || "N/A")
+            if (settings.policy === "prompt") {
+              return {
+                content: [
+                  digest,
+                  "Compaction policy is prompt: no automatic compaction.",
+                  "Ask the customer to compact the session: press ctrl+x c (Compact session).",
+                  "End your turn now. Do not start the next step.",
+                  "After the customer compacts, re-read state.json and continue the pipeline from the committed step.",
+                ].join("\n"),
+              }
+            }
+            const pending = {
+              session_id: toolCtx.sessionID,
+              project: state.project ?? null,
+              phase: state.phase,
+              step,
+              next_action: next || null,
+              requested_at: new Date().toISOString(),
+              auto: settings.auto,
+            }
+            writeFileSync(join(workspace, PENDING), JSON.stringify(pending, null, 2) + "\n")
+            logLine(workspace, {
+              ts: new Date().toISOString(),
+              event: "checkpoint",
+              project: pending.project,
+              session: toolCtx.sessionID,
+              phase: pending.phase,
+              step: pending.step,
+              policy: "plugin",
+              auto: pending.auto,
+            })
+            return {
+              content: [
+                digest,
+                "Checkpoint recorded. Session compaction starts automatically when this turn ends.",
+                settings.auto
+                  ? "After compaction, re-read state.json first, then continue the pipeline."
+                  : "After compaction, wait for the customer before continuing.",
+                "Do not start the next step in this turn.",
+              ].join("\n"),
+            }
+          } catch (error) {
+            return { content: "ERROR: team_checkpoint failed: " + (error?.message ?? String(error)) }
+          }
+        },
+      })
+    })
+
+    // Inject the state.json snapshot into every compaction summary request.
+    await ctx.session.hook("compaction", (event) => {
       try {
         const workspace = findActiveWorkspace(directory)
         if (!workspace) return
         const state = readState(workspace)
         if (!state) return
         const pending = readPending(workspace)
-        output.context.push(buildSnapshot(state, pending))
+        event.messages.push({
+          role: "user",
+          content: [{ type: "text", text: buildSnapshot(state, pending) }],
+        })
       } catch {
         // never break compaction because of snapshot injection
       }
-    },
-  }
-}
-DEPLOY_EOF_.opencode_plugins_team-compact.js
+    })
 
-write_file "$DST/.opencode/plugins/team-tokens.js" <<'DEPLOY_EOF_.opencode_plugins_team-tokens.js'
+    // Event stream: step tracking (context guard), idle (checkpoint compaction),
+    // compaction lifecycle (marker consumption + auto-continue).
+    const abort = new AbortController()
+    void (async () => {
+      try {
+        const events = ctx.event.subscribe({
+          types: [
+            "session.created",
+            "session.deleted",
+            "session.agent.selected",
+            "session.model.selected",
+            "session.idle",
+            "session.step.started",
+            "session.step.ended",
+            "session.step.failed",
+            "session.compaction.ended",
+            "session.compaction.failed",
+          ],
+          signal: abort.signal,
+        })
+        for await (const event of events) {
+          try {
+            if (!event || event.type === "server.connected") continue
+            const data = event.data ?? {}
+            const key = stepKey(data)
+
+            if (event.type === "session.created") {
+              sessions.set(data.sessionID, { agent: data.agent ?? null, model: data.model ?? null })
+              continue
+            }
+            if (event.type === "session.deleted") {
+              sessions.delete(data.sessionID)
+              const prefix = (data.sessionID ?? "") + "\u0000"
+              for (const k of steps.keys()) {
+                if (k.startsWith(prefix)) steps.delete(k)
+              }
+              continue
+            }
+            if (event.type === "session.agent.selected") {
+              const session = sessions.get(data.sessionID) ?? {}
+              sessions.set(data.sessionID, { ...session, agent: data.agent ?? null })
+              continue
+            }
+            if (event.type === "session.model.selected") {
+              const session = sessions.get(data.sessionID) ?? {}
+              sessions.set(data.sessionID, { ...session, model: data.model ?? null })
+              continue
+            }
+            if (event.type === "session.step.started") {
+              steps.set(key, { agent: data.agent ?? null, model: data.model ?? null })
+              continue
+            }
+            if (event.type === "session.step.ended" || event.type === "session.step.failed") {
+              const meta = steps.get(key) ?? sessions.get(data.sessionID) ?? {}
+              steps.delete(key)
+              await runContextGuard({
+                sessionID: data.sessionID,
+                agent: meta.agent,
+                model: meta.model,
+                tokens: data.tokens,
+              })
+              continue
+            }
+            if (event.type === "session.compaction.ended") {
+              await onCompactionEnded(data)
+              continue
+            }
+            if (event.type === "session.compaction.failed") {
+              onCompactionFailed(data)
+              continue
+            }
+            if (event.type === "session.idle") {
+              await onIdle(data.sessionID)
+              continue
+            }
+          } catch {
+            // ignore malformed events; keep the subscription alive
+          }
+        }
+      } catch {
+        // the server connection closed; the plugin is disposed with the session
+      }
+    })()
+
+    return () => abort.abort()
+  },
+}
+DEPLOY_EOF_.opencode_plugins_team-compact_index.js
+
+write_file "$DST/.opencode/plugins/team-tokens/index.js" <<'DEPLOY_EOF_.opencode_plugins_team-tokens_index.js'
 // team-tokens plugin — maintains team-workspace/<active-project>/tokens.log
 // The journal is read-only for agents; /team-tokens-used reads it.
 //
@@ -2603,7 +2707,7 @@ Object.defineProperty(plugin, "server", {
 
 export default plugin
 export const TeamTokens = legacyPlugin
-DEPLOY_EOF_.opencode_plugins_team-tokens.js
+DEPLOY_EOF_.opencode_plugins_team-tokens_index.js
 
 write_file "$DST/.opencode/skill/architecture-guide/SKILL.md" <<'DEPLOY_EOF_.opencode_skill_architecture-guide_SKILL.md'
 ---
@@ -3118,7 +3222,7 @@ A virtual full-cycle software development team. The customer hands the Terms of 
 1. The customer communicates only with `team-lead`.
 2. Subagents never address the customer directly.
 3. Questions to the customer are delivered by the team-lead via the `question` tool.
-4. The team-lead delegates via the `task` tool (`subagent_type` = agent name).
+4. The team-lead delegates via the `subagent` tool (`agent` = agent name). The call is background: it returns the child session's `sessionID` immediately, and the subagent's reply arrives as a `<subagent>` message.
 5. No direct `subagent → subagent` calls.
 6. The `development → review → security → testing` cycle is routed by the team-lead.
 7. A subagent does not modify other agents' artifacts or areas of responsibility.
@@ -3130,7 +3234,7 @@ A task touching authentication, authorization, user data, secrets/credentials, p
 
 ## 4. Tool matrix (least privilege)
 
-The frontmatter `tools:` block of each `.opencode/agent/<role>.md` is the single source of truth; do not duplicate it in `opencode.json`. `question` and `team_checkpoint` belong to `team-lead` only and are disabled in all subagents. `bash` is role-scoped. Tool availability is checked at runtime and is not stored in `state.json`.
+The frontmatter `permissions` list of each `.opencode/agent/<role>.md` is the single source of truth; do not duplicate it in `opencode.json`. The matrix expresses denials (deny rules layered over the V2 base policy of "everything not denied is allowed"). `question` and `team_checkpoint` belong to `team-lead` only; every subagent also denies `question`, `team_checkpoint`, and `subagent` (nested delegation is forbidden). `shell` is role-scoped. Tool availability is checked at runtime and is not stored in `state.json`.
 
 ## 5. Request types and pipelines
 
@@ -3192,11 +3296,11 @@ Every inter-agent handoff is an artifact with a schema: task brief, subagent rep
 
 ## 14. Global constraints
 
-- **Tool matrix**: least privilege mandatory; frontmatter `tools:` is the single source of truth (§4).
+- **Tool matrix**: least privilege mandatory; the frontmatter `permissions` list is the single source of truth (§4).
 - **Security gate**: as in §3; disabling security allowed only in custom-flow with explicit recorded risk acceptance.
 - **Languages**: prompts, artifacts, communication, identifiers, comments in English; autotests use the project test framework; Python/pytest default for greenfield.
 - **Security rules**: secrets only via environment variables and `.env.example`; no customer data to external services without necessity; never send secrets, credentials, personal data, or customer code to external MCP servers or websites; findings concrete, actionable, severity-graded.
-- **External information and MCP**: local sources first; then `context7` for library/framework/SDK/API docs, `fetch` for known URLs, `ddg-search` for discovery; `webfetch` is a fallback only where `fetch` is allowed. Cite every source (title, URL, access date, claim), record the tool used and any fallback, do not invent URLs or versions, and do not bypass the matrix with `bash`/`curl`/`wget`. `security` and other roles without external tools route questions through `researcher`. MCP server availability is checked at runtime, never persisted in `state.json`.
+- **External information and MCP**: local sources first; then `context7` for library/framework/SDK/API docs, `fetch` for known URLs, `ddg-search` for discovery; `webfetch` is a fallback only where `fetch` is allowed. Cite every source (title, URL, access date, claim), record the tool used and any fallback, do not invent URLs or versions, and do not bypass the matrix with `shell`/`curl`/`wget`. `security` and other roles without external tools route questions through `researcher`. MCP server availability is checked at runtime, never persisted in `state.json`.
 - **Token accounting**: the team-tokens plugin maintains `tokens.log`; agents never edit it; `/team-tokens-used` shows statistics.
 - **Orchestration constraints** (iteration limits, parallelism ≤3, learnings, cleanup, git policy, heartbeat, subagent failure protocol, conflict resolution priority): → `.opencode/agent/team-lead.md`, section "Global constraints (orchestration)".
 
@@ -3204,7 +3308,7 @@ Every inter-agent handoff is an artifact with a schema: task brief, subagent rep
 
 ### 15.1. Task brief and launch notifications
 
-→ Orchestration part: `.opencode/agent/team-lead.md`, sections "Task brief" and "Launch notifications". A subagent receives the brief in the `task` call and replies per the REPLY CONTRACT in its own file header.
+→ Orchestration part: `.opencode/agent/team-lead.md`, sections "Task brief" and "Launch notifications". A subagent receives the brief in the `subagent` call prompt and replies per the REPLY CONTRACT in its own file header.
 
 ### 15.2. Subagent reply format
 
@@ -3247,7 +3351,7 @@ This is the unified technical specification for the “virtual development team�
 
 Subagent context guard:
 
-1. New §5.23: the team-compact plugin checks subagent session context fill after every completed assistant message and requests compaction with `auto: true` once the threshold is reached (the subagent continues from the summary). The lead's session is not guarded — step checkpoints compact it (§3.5, §5.21).
+1. New §5.23: the team-compact plugin checks subagent session context fill after every completed assistant step and requests compaction once the threshold is reached (the subagent continues from the summary). The lead's session is not guarded — step checkpoints compact it (§3.5, §5.21).
 2. New settings: `settings.context_guard` (`{enabled, threshold_pct, min_interval_min}`, default `{true, 60, 3}`), set in `/team-setup` (step 12).
 3. New `compaction.log` events: `context_guard_compact_requested`, `context_guard_compact_failed`, `context_guard_skipped`.
 4. New acceptance criteria 73–76 (§13).
@@ -3370,7 +3474,7 @@ A virtual full-cycle software development team. The customer hands the Terms of 
 1. The customer communicates only with `team-lead`.
 2. Subagents never address the customer directly.
 3. Questions are formulated in the reply/artifact and delivered by the team lead using the `question` tool.
-4. The team lead delegates to subagents via the `task` tool (`subagent_type` = agent name).
+4. The team lead delegates to subagents via the `subagent` tool (`agent` = agent name). The call is background: it returns the child session's `sessionID` immediately, and the subagent's reply arrives as a `<subagent>` message.
 5. There are no direct `subagent → subagent` calls.
 6. The `development → review → security → testing` cycle is routed by the team lead.
 7. A subagent does not modify other agents’ artifacts or areas of responsibility.
@@ -3397,32 +3501,32 @@ A contract twin with `"security_sensitive": true` schedules the security gate ev
 
 ## 2.1. Tool Matrix (least privilege)
 
-The frontmatter `tools:` block of each `.opencode/agent/<role>.md` is the single source of truth. Do not duplicate it in `opencode.json`.
+The frontmatter `permissions` list of each `.opencode/agent/<role>.md` is the single source of truth. Do not duplicate it in `opencode.json`. A file with `permissions` is read by OpenCode as V2; the agent's rules are appended after the built-in V2 base policy (by default everything is allowed, `.env` reads require approval), and the last matching rule wins, so the matrix is expressed as deny rules layered over the base policy.
 
-| Agent | Allowed | Denied |
+| Agent | Allowed (V2 base policy; deny only where listed) | Denied (deny rules in `permissions`) |
 |---|---|---|
-| `team-lead` | `task`, `question`, `todowrite`, `todoread`, `read`, `grep`, `glob`, `list`, `write`, `edit`, `bash` for git and service commands, `team_checkpoint` | `webfetch`, MCP `context7`/`fetch`/`ddg-search`, `lsp` |
-| `analyst` | `read`, `list`, `glob`, `grep`, `lsp`, `write`, `edit` | `bash`, `task`, `question`, `webfetch`, MCP external tools |
-| `architect` | `read`, `list`, `glob`, `grep`, `lsp`, `write`, `edit`, MCP `context7`/`fetch`/`ddg-search`, `webfetch` (fallback) | `bash`, `task`, `question` |
-| `scout` | `read`, `list`, `glob`, `grep`, `write`, `edit` | `bash`, `webfetch`, MCP external tools, `task`, `question` |
-| `researcher` | `read`, `list`, `glob`, `grep`, MCP `context7`/`fetch`/`ddg-search`, `webfetch` (fallback), `write`, `edit` | `bash`, `task`, `question` |
-| `backend-dev`, `frontend-dev` | `bash`, `read`, `write`, `edit`, `list`, `glob`, `grep`, `lsp`, MCP `context7`/`fetch`/`ddg-search`, `webfetch` (fallback) | `task`, `question` |
-| `code-reviewer` | `read`, `list`, `glob`, `grep`, `lsp`, `write`, `edit`, `bash` for tests/builds only | `task`, `question`, `webfetch`, MCP external tools |
-| `security` | `read`, `list`, `glob`, `grep`, `lsp`, `write`, `edit` | `bash`, `task`, `question`, `webfetch`, MCP external tools |
-| `tester` | `bash`, `read`, `write`, `edit`, `list`, `glob`, `grep`, `lsp` | `task`, `question`, `webfetch`, MCP external tools |
-| `integrator` | `bash`, `read`, `write`, `edit`, `list`, `glob`, `grep` | `task`, `question`, `webfetch`, MCP external tools |
-| `devops` | `bash`, `read`, `write`, `edit`, `list`, `glob`, `grep`, MCP `fetch`/`ddg-search`, `webfetch` (fallback) | `task`, `question`, MCP `context7` unless explicitly enabled |
+| `team-lead` | `subagent`, `question`, `read`, `grep`, `glob`, `write`/`edit`, `shell` for git and service commands, `team_checkpoint` | `webfetch`, MCP `context7_*`/`fetch_*`/`ddg-search_*` |
+| `analyst` | `read`, `glob`, `grep`, `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools |
+| `architect` | `read`, `glob`, `grep`, `write`/`edit`, MCP `context7_*`/`fetch_*`/`ddg-search_*`, `webfetch` (fallback) | `shell`, `subagent`, `question`, `team_checkpoint` |
+| `scout` | `read`, `glob`, `grep`, `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools |
+| `researcher` | `read`, `glob`, `grep`, MCP `context7_*`/`fetch_*`/`ddg-search_*`, `webfetch` (fallback), `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint` |
+| `backend-dev`, `frontend-dev` | `shell`, `read`, `write`/`edit`, `glob`, `grep`, MCP `context7_*`/`fetch_*`/`ddg-search_*`, `webfetch` (fallback) | `subagent`, `question`, `team_checkpoint` |
+| `code-reviewer` | `read`, `glob`, `grep`, `write`/`edit`, `shell` for tests/builds only | `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools |
+| `security` | `read`, `glob`, `grep`, `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools |
+| `tester` | `shell`, `read`, `write`/`edit`, `glob`, `grep` | `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools |
+| `integrator` | `shell`, `read`, `write`/`edit`, `glob`, `grep` | `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools |
+| `devops` | `shell`, `read`, `write`/`edit`, `glob`, `grep`, MCP `fetch_*`/`ddg-search_*`, `webfetch` (fallback) | `subagent`, `question`, `team_checkpoint`, MCP `context7_*` |
 
 Notes:
 
-1. Platform constraint: in opencode ≥ 1.19, `write`, `edit`, and `patch` share a single permission rule, so artifact-author roles receive both `write` and `edit`.
+1. In V2 the `edit` action covers file writing entirely (the `write`, `edit`, and `patch` tools share a single path-resource rule), so no separate rule for `write` is needed.
 2. The ban on overwriting other roles’ artifacts and previous `-v<N>` versions is enforced by charter rules, not by the toolset.
-3. `question` belongs to `team-lead` only and is explicitly disabled in subagents. `team_checkpoint` (the step-checkpoint tool provided by the team-compact plugin) also belongs to `team-lead` only.
-4. `bash` is role-scoped:
-   - `code-reviewer`: tests/builds only; file modification via bash is forbidden;
+3. `question` belongs to `team-lead` only. `team_checkpoint` (the step-checkpoint tool provided by the team-compact plugin) also belongs to `team-lead` only. Every subagent denies `question`, `team_checkpoint`, and `subagent` in `permissions` — nested delegation is forbidden. A runtime-level guard: `opencode.json` pins `experimental.subagent_depth: 1` (the V2 default is 2).
+4. `shell` is role-scoped:
+   - `code-reviewer`: tests/builds only; file modification via shell is forbidden;
    - `team-lead`: git and service commands only.
-5. MCP tools are named `<server>_<tool>` and are part of the least-privilege matrix. Roles without external access must explicitly disable `context7_*`, `fetch_*`, and `ddg-search_*` in frontmatter; a globally configured MCP server must not leak into them.
-6. `webfetch` is a fallback for roles that are granted `fetch`. Use it only when the preferred MCP tool is unavailable; never prefer it over an available MCP tool. External network access for research must not be performed through `bash`/`curl`/`wget`.
+5. MCP tools are named `<server>_<tool>` (action wildcards: `context7_*`, `fetch_*`, `ddg-search_*`) and are part of the least-privilege matrix. Roles without external access must deny `context7_*`, `fetch_*`, and `ddg-search_*` in `permissions`; a globally configured MCP server must not leak into them.
+6. `webfetch` is a fallback for roles that are granted `fetch`. Use it only when the preferred MCP tool is unavailable; never prefer it over an available MCP tool. External network access for research must not be performed through `shell`/`curl`/`wget`.
 7. Tool availability is checked at runtime by the agent. Do not store MCP availability in `state.json` and do not probe MCP servers during `/team-setup`.
 
 ---
@@ -3452,13 +3556,13 @@ The security gate applies even in custom-flow, except for the customer’s expli
 | 1. Accept the ToR | Fix the ToR and confirm understanding | `00-requirements/00-tor.md` |
 | 2. Clarify | Questions to the customer; solution options with pros/cons | `00-requirements/01-clarifications.md`, `02-final-requirements.md` |
 | 2b. Flow configuration | Only for `custom-flow`: agree stage enable/disable and refinements | `state.json → flow`, optionally `00-requirements/03-flow-v<N>.md` |
-| 3. Analysis | `task → analyst`: PRD-style requirement pool, FR/NFR, flows, journeys, UI, scenarios, open questions | `01-analysis/` |
-| 4. Architecture | `task → architect`: testable system design, stack, interfaces, failure modes, contracts with separate JSON twins | `02-architecture/`, `03-plan/contracts/T<N>.md + T<N>.json` if already created |
+| 3. Analysis | `subagent → analyst`: PRD-style requirement pool, FR/NFR, flows, journeys, UI, scenarios, open questions | `01-analysis/` |
+| 4. Architecture | `subagent → architect`: testable system design, stack, interfaces, failure modes, contracts with separate JSON twins | `02-architecture/`, `03-plan/contracts/T<N>.md + T<N>.json` if already created |
 | 5. Decomposition | Atomic tasks, dependency order, parallel groups, contracts with valid JSON twins | `03-plan/00-decomposition.md`, `01-tasks.md`, `02-schedule.md`, `contracts/T<N>.md`, `contracts/T<N>.json` |
 | 6. Development | Parallel groups up to 3 tasks; code → review → security if triggered → rework → isolated testing | `04-development/task-T<N>/report-v<N>.md`, `test-scenarios.md`, `05-review/T<N>-review-v<N>.md` |
-| 7. Integration | `task → integrator` assembles the common solution | `06-integration/integration-report-v<N>.md` |
-| 8. Review of common solution | `task → code-reviewer`; security if required; blocker/major → rework | `05-review/final-review-v<N>.md` |
-| 9. Final testing | Record regression decision; `task → tester` with `SCOPE`; traceability matrix; critical/high → rework | `07-testing/<scope>-report-v<N>.md` |
+| 7. Integration | `subagent → integrator` assembles the common solution | `06-integration/integration-report-v<N>.md` |
+| 8. Review of common solution | `subagent → code-reviewer`; security if required; blocker/major → rework | `05-review/final-review-v<N>.md` |
+| 9. Final testing | Record regression decision; `subagent → tester` with `SCOPE`; traceability matrix; critical/high → rework | `07-testing/<scope>-report-v<N>.md` |
 | 10. Delivery | Customer acceptance, final report, cleanup | `08-delivery/00-final-report.md` |
 
 Checkpoints: every completed step ends with a checkpoint per §3.5 (recorded after `state.json` is updated).
@@ -3595,7 +3699,7 @@ Checkpoints per request type:
 
 Behavior per `settings.compact_policy`:
 
-- `plugin` (default): the team-compact plugin compacts the session on `session.idle` (see §5.21) and injects a `state.json` snapshot into the compaction summary. With `after_compaction_auto: true` the pipeline continues automatically; the first action after compaction is re-reading `state.json`. With `after_compaction_auto: false` the team lead waits for the customer.
+- `plugin` (default): the team-compact plugin compacts the session on `session.idle` (see §5.21) and injects a `state.json` snapshot into the compaction summary. With `after_compaction_auto: true` the pipeline continues automatically: after compaction the plugin queues an `[AUTO-CONTINUE] …` prompt (a service continuation signal, not a customer message); the lead's first action after compaction is re-reading `state.json`. With `after_compaction_auto: false` the team lead waits for the customer.
 - `prompt`: the tool returns a manual instruction; the team lead publishes the `[COMPACT]` line (§6.4) and asks the customer to compact (ctrl+x c / Compact session), then continues only after the customer does, re-reading `state.json` first. `after_compaction_auto` is not applicable to manual compaction.
 
 Subagent session compaction is not driven by checkpoints: the team-compact plugin's context guard watches their context fill (§5.23); agents need to do nothing for it.
@@ -3629,7 +3733,8 @@ team-workspace/<slug>/
 ├── tokens.log          token usage log, plugin writes, agents read
 ├── compaction.log      compaction journal (JSONL), team-compact plugin writes, agents read;
 │                       events: checkpoint, summarize_requested, summarize_failed, skipped,
-│                       compacted, context_guard_compact_requested, context_guard_compact_failed,
+│                       compacted, compaction_failed, auto_continue_queued, auto_continue_failed,
+│                       context_guard_compact_requested, context_guard_compact_failed,
 │                       context_guard_skipped
 └── .compact-pending.json  transient checkpoint marker, created and consumed by the team-compact plugin
 ```
@@ -3957,9 +4062,9 @@ Rules:
 ### 5.3. Tool matrix
 
 - Least privilege is mandatory.
-- The frontmatter `tools:` block is the single source of truth.
+- The frontmatter `permissions` list is the single source of truth.
 - Agent files may narrow applicable permissions or rules, but not weaken mandatory charter constraints.
-- MCP tools (`context7_*`, `fetch_*`, `ddg-search_*`) are listed explicitly in the same block. A role without external access sets them to `false`.
+- MCP tools (`context7_*`, `fetch_*`, `ddg-search_*`) are denied explicitly in the same list. A role without external access sets a deny rule for them.
 - `webfetch` is allowed only where `fetch` is allowed, and only as a fallback.
 - Tool availability is checked at runtime; no MCP availability is persisted in `state.json`.
 
@@ -4142,10 +4247,11 @@ After delivery:
 
 - After every completed pipeline step (§3.5) the team lead calls `team_checkpoint` as the last action of the turn, after updating `state.json`.
 - The `team-compact` plugin consumes the checkpoint marker on `session.idle`:
-  - requests session compaction via the opencode summarize API with `auto = settings.after_compaction_auto`;
-  - injects a deterministic `state.json` snapshot (project, request type, phase, step, iterations, git, quality gates, task table, customer question, pending checkpoint) into the compaction prompt via the `experimental.session.compacting` hook;
-  - appends one JSONL record to `compaction.log` per event (`checkpoint`, `summarize_requested`, `summarize_failed`, `skipped`, `compacted`, plus context guard events — §5.23).
-- The model for compaction is taken from the last assistant message of the session, with fallback to `models.json → team-lead`.
+  - requests session compaction (`ctx.session.compact`; OpenCode V2 executes it at the nearest step boundary);
+  - injects a deterministic `state.json` snapshot (project, request type, phase, step, iterations, git, quality gates, task table, customer question, pending checkpoint) into the compaction prompt via the plugin's compaction hook (transcript augmentation before summarization);
+  - with `after_compaction_auto: true`, after a successful compaction queues the `[AUTO-CONTINUE] phase=... step=...` prompt (metadata `source: team-compact, kind: auto_continue`) — a service pipeline-continuation signal, not a customer message;
+  - appends one JSONL record to `compaction.log` per event (`checkpoint`, `summarize_requested`, `summarize_failed`, `skipped`, `compacted`, `compaction_failed`, `auto_continue_queued`, `auto_continue_failed`, plus context guard events — §5.23).
+- The compaction model is chosen by OpenCode V2 itself.
 - A checkpoint marker is consumed by the main session only; subagent sessions never trigger compaction (their context is watched by the context guard — §5.23). A stale marker (older than 15 minutes) or `phase: done` clears the marker without compacting.
 - With `compact_policy: prompt` the plugin compacts nothing: the team lead publishes `[COMPACT]` and the customer compacts manually (ctrl+x c); the `state.json` snapshot is still injected into any manual compaction.
 - `tokens.log` and `compaction.log` are read-only for agents; `.compact-pending.json` is transient and never edited by agents.
@@ -4170,7 +4276,7 @@ Rules:
 - `context7` is not a general-purpose search engine; use `fetch`/`ddg-search` for non-library pages.
 - Do not use external sources to expand the task scope; use them only to confirm contracted behavior.
 - Never send secrets, credentials, personal data, or customer code to external services.
-- Do not bypass the tool matrix with `bash`, `curl`, or `wget` for research.
+- Do not bypass the tool matrix with `shell`, `curl`, or `wget` for research.
 - `security` and all other roles without external tools route external questions through the team lead to `researcher`.
 
 ### 5.23. Subagent context guard
@@ -4179,10 +4285,10 @@ The team-compact plugin automatically monitors context fill of subagent sessions
 
 Mechanics:
 
-1. After every completed assistant message of a subagent session (a `message.updated` event carrying final token usage), the plugin computes context fill: `input + cache.read + cache.write + output + reasoning` of the last message.
-2. The model context limit is taken from the opencode provider registry (`limit.context`, models.dev) by the message's `providerID/modelID` and cached. Unknown limit — the guard skips the session with a `context_guard_skipped` event (`reason: unknown_context_limit`).
+1. After every completed assistant step of a subagent session (the `session.step.ended`/`session.step.failed` events carrying token usage), the plugin computes context fill: `input + cache.read + cache.write + output + reasoning` of the last step.
+2. The model context limit is taken from the opencode model registry (`ctx.model.get(...).limit.context`, models.dev) by the step's `providerID/modelID` and cached. Unknown limit — the guard skips the session with a `context_guard_skipped` event (`reason: unknown_context_limit`).
 3. Checks are throttled: at most once per `settings.context_guard.min_interval_min` (default 3 minutes) per session.
-4. When fill ≥ `settings.context_guard.threshold_pct` (default 60%), the plugin requests compaction via the opencode summarize API with `auto: true` — the subagent continues from the summary. One retry after 1 second on error.
+4. When fill ≥ `settings.context_guard.threshold_pct` (default 60%), the plugin requests compaction of the subagent session (`ctx.session.compact`; V2 executes it at the nearest step boundary, after which the subagent's loop continues by itself from the summary). One retry after 1 second on error.
 5. The guard applies only to subagent sessions (role not `team-lead`/`primary`), only while the pipeline is active (`phase ≠ done`), and only when `settings.context_guard.enabled: true`.
 6. The guard does not compete with checkpoints: while a `.compact-pending.json` marker exists, the check is skipped; concurrent compactions of one session are excluded by the plugin's shared busy set.
 
@@ -4395,7 +4501,7 @@ Rules:
 
 ### 6.4. Launch notifications
 
-Before every `task` call, including re-dispatches, the team lead notifies the customer.
+Before every `subagent` call, including re-dispatches, the team lead notifies the customer. The `subagent` call is background: it returns the child session's `sessionID` immediately, and the subagent's reply arrives as a `<subagent>` message; `[RESULT]` is published after processing that message.
 
 In `launch_mode: auto`, the notification is a one-line digest:
 
@@ -4415,7 +4521,7 @@ At a step checkpoint (§3.5), after `team_checkpoint`:
 [COMPACT] phase=<phase> step=<step> policy=<plugin|prompt> auto=<true|false> next=<one-line next action or N/A>
 ```
 
-With `policy=plugin` the team lead adds that the session will be compacted automatically at the end of the turn; with `policy=prompt` — asks the customer to compact manually (ctrl+x c) and ends the turn.
+With `policy=plugin` the team lead adds that the session will be compacted automatically at the end of the turn; with `policy=prompt` — asks the customer to compact manually (ctrl+x c) and ends the turn. With `after_compaction_auto: true`, after the automatic checkpoint compaction the team-compact plugin queues the `[AUTO-CONTINUE] phase=... step=...` prompt (metadata `source: team-compact, kind: auto_continue`): a service pipeline-continuation signal, not a customer message — the team lead re-reads state.json and continues from the recorded step without replying to it as a request.
 
 Full task prompt and full reply are shown only in:
 
@@ -4771,7 +4877,7 @@ Task-specific context:
 
 Execution:
 
-- Use `list`, `glob`, `grep`, `read`.
+- Use `glob`, `grep`, `read`.
 - Mark found / not found / does not exist.
 
 Rules:
@@ -5001,7 +5107,7 @@ Process:
    - requirements;
    - architecture;
    - KISS/DRY/SOLID.
-2. Run tests and build using bash for tests/builds only.
+2. Run tests and build using shell for tests/builds only.
 3. Re-run commands from the developer report’s executable feedback section.
 4. Basic security checks.
 5. Typical defect watchlist:
@@ -5536,7 +5642,7 @@ The charter is split into two tiers so that orchestration details are not inject
 1. Purpose and language policy.
 2. Role composition (team-lead primary + 11 subagents).
 3. Interaction-rule invariants: customer ↔ team-lead only; `question`/`task` belong to the team-lead; no direct subagent calls; the security gate.
-4. Tool-matrix principle (least privilege; frontmatter `tools:` is the single source of truth).
+4. Tool-matrix principle (least privilege; the frontmatter `permissions` list is the single source of truth).
 5. Pointers to orchestration sections (§5–8, §10, §12, §15.1, §15.4–15.6, §16) → `.opencode/agent/team-lead.md` or role-specific agent files.
 6. Artifact rules §9 in full: markdown; `-v<N>`; header template; `Related to`/`Depends on`/`Evidence`; two-file contract `T<N>.md` + `T<N>.json`.
 7. §11 (invariant part): two-file contract, mandatory twin fields, `NEED_INPUT` on a missing/invalid twin, verbatim quoting of acceptance criteria.
@@ -5744,7 +5850,7 @@ Then:
 72. After delivery acceptance the team-lead deletes the `tmp` directory.
 73. The team-compact plugin's context guard watches only subagent sessions; the team lead's session is compacted by step checkpoints.
 74. A subagent context check runs at most once per `settings.context_guard.min_interval_min` minutes; default 3.
-75. Subagent compaction triggers at context fill ≥ `settings.context_guard.threshold_pct` (default 60%) with `auto: true`.
+75. Subagent compaction triggers at context fill ≥ `settings.context_guard.threshold_pct` (default 60%); after it the subagent's loop continues by itself from the summary.
 76. Guard events (`context_guard_compact_requested`, `context_guard_compact_failed`, `context_guard_skipped`) are written to `compaction.log` by the plugin only; agents never edit the log.
 ## Appendix A. Mandatory Role Skeleton and Prompt Blocks
 
@@ -6191,8 +6297,9 @@ Deploying to another project:
 
   It installs the team files, merges `instructions: += AGENTS.md` into the
   target opencode.json (never overwriting it; the charter becomes
-  AGENTS-team.md if the target already has its own AGENTS.md), configures
-  optional MCP servers, and verifies the result. Existing
+  AGENTS-team.md if the target already has its own AGENTS.md), pins the
+  `experimental.subagent_depth: 1` and `compaction.auto: true` invariants,
+  configures optional MCP servers, and verifies the result. Existing
   team-workspace/, tokens.log and compaction.log in the target are never
   touched.
 
@@ -6229,6 +6336,9 @@ MCP servers (optional)
        before starting opencode, not only before running deploy.sh.
     5. Without a key, context7 works anonymously at lower rate limits;
        the other MCP tools and the webfetch fallback are unaffected.
+    6. deploy.sh configures the team MCP servers with codemode: false —
+       tools are exposed to agents directly (context7_*, fetch_*,
+       ddg-search_*), so the tool-matrix deny rules apply literally.
   Security: never commit the key, never put it directly into opencode.json,
   and do not share it in artifacts or reports.
 
@@ -6332,6 +6442,13 @@ Models per role (set by /team-setup)
     and in team-workspace/<slug>/models.json (canonical source; wins on
     mismatch with state.json).
 
+Delegation (subagents)
+    The team-lead launches subagents in the background (the subagent tool):
+    the call returns the child session id immediately, and the subagent's
+    reply arrives to the team-lead as a <subagent> message. You see launches
+    through digests (see settings.launch_mode); nested delegation
+    (subagent -> subagent) is forbidden.
+
 settings.launch_mode — how subagent launches are shown to you
     auto         one-line [DISPATCH]/[RESULT] digests; no confirmations
                  (recommended).
@@ -6362,7 +6479,7 @@ settings.compact_policy (plugin/prompt) — compaction after pipeline steps
     After every completed step the team-lead records a checkpoint (updates
     state.json, then calls team_checkpoint) and the session is compacted,
     keeping long sessions small and focused.
-    plugin       (recommended; requires opencode 1.19.4+) the team-compact
+    plugin       (recommended; requires OpenCode V2) the team-compact
                  plugin compacts the session automatically when the step's
                  turn ends and injects a state.json snapshot into the
                  summary, so nothing important is lost.
@@ -6372,9 +6489,11 @@ settings.compact_policy (plugin/prompt) — compaction after pipeline steps
 
 settings.after_compaction_auto (on/off)
     Only with compact_policy: plugin. When on (recommended), the pipeline
-    continues by itself after each step compaction — the team-lead re-reads
-    state.json first. When off, the team-lead waits for you after every
-    compaction. Not applicable to manual (prompt) compaction.
+    continues by itself after each step compaction: the team-compact plugin
+    queues the [AUTO-CONTINUE] digest (a service pipeline-continuation
+    signal, not a team message), and the team-lead re-reads state.json
+    first. When off, the team-lead waits for you after every compaction.
+    Not applicable to manual (prompt) compaction.
 
 state.json -> learnings
     Accumulated session knowledge (common_issues, user_preferences,
@@ -6395,7 +6514,13 @@ write_file "$DST/opencode.json" <<'DEPLOY_EOF_opencode.json'
     "AGENTS.md"
   ],
   "default_agent": "team-lead",
-  "share": "disabled"
+  "share": "disabled",
+  "compaction": {
+    "auto": true
+  },
+  "experimental": {
+    "subagent_depth": 1
+  }
 }
 DEPLOY_EOF_opencode.json
 

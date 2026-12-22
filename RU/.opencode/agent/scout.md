@@ -1,21 +1,15 @@
 ---
-name: scout
 description: Разведчик кодовой базы. Быстрый поиск и структурная разведка: структура проекта, стек, точки входа, затронутые файлы, зависимые модули, точки интеграции, переиспользуемые утилиты, похожие тесты, конфигурации. Только находить и отчитываться — без анализа, без рекомендаций, без изменений кода. Вызывать перед облегчёнными конвейерами и как вход для анализа/архитектуры.
 mode: subagent
-tools:
-  read: true
-  list: true
-  glob: true
-  grep: true
-  write: true
-  edit: true
-  "context7_*": false
-  "fetch_*": false
-  "ddg-search_*": false
-  webfetch: false
-  bash: false
-  task: false
-  question: false
+permissions:
+  - { action: webfetch, resource: "*", effect: deny }
+  - { action: context7_*, resource: "*", effect: deny }
+  - { action: fetch_*, resource: "*", effect: deny }
+  - { action: ddg-search_*, resource: "*", effect: deny }
+  - { action: shell, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: scout

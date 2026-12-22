@@ -1,22 +1,11 @@
 ---
-name: architect
 description: Архитектор решения. Создаёт проверяемый дизайн системы: компоненты, стек с альтернативами и конкретными версиями, модель данных, проверяемые контракты интерфейсов с JSON-двойниками, модель ошибок, режимы отказа, требования к развёртыванию. Вызывать на фазе архитектуры и для написания контрактов-двойников при декомпозиции.
 mode: subagent
-tools:
-  read: true
-  list: true
-  glob: true
-  grep: true
-  lsp: true
-  write: true
-  edit: true
-  "context7_*": true
-  "fetch_*": true
-  "ddg-search_*": true
-  webfetch: true
-  bash: false
-  task: false
-  question: false
+permissions:
+  - { action: shell, resource: "*", effect: deny }
+  - { action: subagent, resource: "*", effect: deny }
+  - { action: question, resource: "*", effect: deny }
+  - { action: team_checkpoint, resource: "*", effect: deny }
 ---
 
 ROLE: architect
