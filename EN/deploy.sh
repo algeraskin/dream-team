@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 #
 # deploy.sh — self-contained installer of the virtual software development
-#             team (spec v2.10-hybrid). All team files are embedded in this
+#             team (spec v2.11-hybrid). All team files are embedded in this
 #             script: copy this single file anywhere and run it — no source
 #             directory is needed.
 #
 # Installs into <target>:
-#   .opencode/agent/      12 agent files (team-lead + 11 subagents)
+#   .opencode/agents/      12 agent files (team-lead + 11 subagents)
 #   .opencode/command/    4 team commands (team-setup, team-status,
 #                         team-resume, team-tokens-used)
 #   .opencode/plugins/    2 plugins: team-tokens (tokens.log) and
@@ -68,18 +68,18 @@ CHARTER_MARKER="Virtual Software Development Team"
 CHARTER_MIN_CONTENT="compact_policy"
 
 TEAM_FILES=(
-  .opencode/agent/analyst.md
-  .opencode/agent/architect.md
-  .opencode/agent/backend-dev.md
-  .opencode/agent/code-reviewer.md
-  .opencode/agent/devops.md
-  .opencode/agent/frontend-dev.md
-  .opencode/agent/integrator.md
-  .opencode/agent/researcher.md
-  .opencode/agent/scout.md
-  .opencode/agent/security.md
-  .opencode/agent/team-lead.md
-  .opencode/agent/tester.md
+  .opencode/agents/analyst.md
+  .opencode/agents/architect.md
+  .opencode/agents/backend-dev.md
+  .opencode/agents/code-reviewer.md
+  .opencode/agents/devops.md
+  .opencode/agents/frontend-dev.md
+  .opencode/agents/integrator.md
+  .opencode/agents/researcher.md
+  .opencode/agents/scout.md
+  .opencode/agents/security.md
+  .opencode/agents/team-lead.md
+  .opencode/agents/tester.md
   .opencode/command/team-resume.md
   .opencode/command/team-setup.md
   .opencode/command/team-status.md
@@ -389,7 +389,7 @@ verify() {
   echo
   echo "Verification:"
   local n_agent n_cmd n_skill n_plugin p
-  n_agent=$(find "$TARGET/.opencode/agent" -name '*.md' 2>/dev/null | wc -l | tr -d ' ')
+  n_agent=$(find "$TARGET/.opencode/agents" -name '*.md' 2>/dev/null | wc -l | tr -d ' ')
   n_cmd=$(find "$TARGET/.opencode/command" -name '*.md' 2>/dev/null | wc -l | tr -d ' ')
   n_skill=$(find "$TARGET/.opencode/skill" -name 'SKILL.md' 2>/dev/null | wc -l | tr -d ' ')
   n_plugin=$(find "$TARGET/.opencode/plugins" -name '*.js' 2>/dev/null | wc -l | tr -d ' ')
@@ -410,21 +410,42 @@ verify() {
     fi
   done
 
+  # Legacy directory check: OpenCode 2.6.x discovers .opencode/agents (plural) only.
+  if [ -d "$TARGET/.opencode/agent" ]; then
+    say "WARNING: legacy .opencode/agent/ directory found in target — OpenCode 2.6.x reads .opencode/agents/ only."
+    say "         Team files were installed into .opencode/agents/; merge or remove the legacy directory manually."
+  fi
+
   # V2 permissions matrix: team-lead must not deny team_checkpoint (default allow),
   # subagents must deny question/subagent/team_checkpoint (charter §4, least privilege).
-  grep -q "permissions:" "$TARGET/.opencode/agent/team-lead.md" \
-    && ! grep -q "action: team_checkpoint" "$TARGET/.opencode/agent/team-lead.md" \
+  grep -q "permissions:" "$TARGET/.opencode/agents/team-lead.md" \
+    && ! grep -q "action: team_checkpoint" "$TARGET/.opencode/agents/team-lead.md" \
     && say "team-lead team_checkpoint: allowed (no deny rule)" \
     || die "team-lead.md permissions must keep team_checkpoint allowed"
 
-  for p in "$TARGET"/.opencode/agent/*.md; do
+  for p in "$TARGET"/.opencode/agents/*.md; do
     [ "$(basename "$p")" = "team-lead.md" ] && continue
     grep -q 'action: question, resource: "\*", effect: deny' "$p" \
       && grep -q 'action: subagent, resource: "\*", effect: deny' "$p" \
       && grep -q 'action: team_checkpoint, resource: "\*", effect: deny' "$p" \
       || die "$(basename "$p") must deny question/subagent/team_checkpoint in permissions"
+    grep -q 'action: edit, resource: ".opencode/agents/\*", effect: deny' "$p" \
+      && grep -q 'action: edit, resource: "opencode.json\*", effect: deny' "$p" \
+      || die "$(basename "$p") must deny edit of agent files and opencode.json configs"
   done
-  say "subagent permissions matrix: question/subagent/team_checkpoint denied"
+  say "subagent permissions matrix: question/subagent/team_checkpoint denied, agent/config edit denied"
+
+  # V2 shell policy (spec §5.24): lead and reviewer deny shell * with narrow
+  # allowlists; the lead additionally denies destructive git commands.
+  grep -q 'action: shell, resource: "\*", effect: deny' "$TARGET/.opencode/agents/team-lead.md" \
+    && grep -q 'action: shell, resource: "git \*", effect: allow' "$TARGET/.opencode/agents/team-lead.md" \
+    && grep -q 'action: shell, resource: "git push --force \*", effect: deny' "$TARGET/.opencode/agents/team-lead.md" \
+    && say "team-lead shell policy: deny * + git/service allow + destructive git deny" \
+    || die "team-lead.md must deny shell * with git/service allows and destructive-git denies"
+  grep -q 'action: shell, resource: "\*", effect: deny' "$TARGET/.opencode/agents/code-reviewer.md" \
+    && grep -q 'action: shell, resource: "pytest \*", effect: allow' "$TARGET/.opencode/agents/code-reviewer.md" \
+    && say "code-reviewer shell policy: deny * + tests/build allowlist" \
+    || die "code-reviewer.md must deny shell * with a tests/build allowlist"
 
   if [ -n "$CHARTER_NAME" ] && [ -f "$TARGET/$CHARTER_NAME" ]; then
     grep -q "$CHARTER_MIN_CONTENT" "$TARGET/$CHARTER_NAME" \
@@ -484,7 +505,7 @@ exit 0
 # file. Bodies are regenerated from the canonical locale sources by
 # ./build-deploy.sh (RU EN). Do not edit them here.
 # ============================================================================
-write_file "$DST/.opencode/agent/analyst.md" <<'DEPLOY_EOF_.opencode_agent_analyst.md'
+write_file "$DST/.opencode/agents/analyst.md" <<'DEPLOY_EOF_.opencode_agents_analyst.md'
 ---
 description: Business and system analyst. Produces a PRD-style requirement pool, FR/NFR with testable acceptance criteria, data flows, user journeys, UI description, and test scenarios. Invoke for the analysis phase of a full-project request or requirement clarification rounds.
 mode: subagent
@@ -497,6 +518,9 @@ permissions:
   - { action: subagent, resource: "*", effect: deny }
   - { action: question, resource: "*", effect: deny }
   - { action: team_checkpoint, resource: "*", effect: deny }
+  - { action: edit, resource: ".opencode/agents/*", effect: deny }
+  - { action: edit, resource: "opencode.json*", effect: deny }
+  - { action: edit, resource: ".opencode/opencode.json*", effect: deny }
 ---
 
 ROLE: analyst
@@ -566,9 +590,9 @@ Artifacts open with the header template from AGENTS.md §9.
 ## Structured output
 
 End every reply with the structured_output YAML block (charter §15.3): always task, iteration, role, status, artifacts, created_modified, risks, open_questions, next_actions, learnings; dod_satisfied when a DoD was provided. Use null for non-applicable fields, empty arrays for no items, invent nothing. Human-readable fields remain mandatory and authoritative.
-DEPLOY_EOF_.opencode_agent_analyst.md
+DEPLOY_EOF_.opencode_agents_analyst.md
 
-write_file "$DST/.opencode/agent/architect.md" <<'DEPLOY_EOF_.opencode_agent_architect.md'
+write_file "$DST/.opencode/agents/architect.md" <<'DEPLOY_EOF_.opencode_agents_architect.md'
 ---
 description: Solution architect. Produces a testable system design: components, stack with alternatives and concrete versions, data model, testable interface contracts with JSON twins, error model, failure modes, deployment requirements. Invoke for the architecture phase and for authoring contract twins at decomposition.
 mode: subagent
@@ -577,6 +601,9 @@ permissions:
   - { action: subagent, resource: "*", effect: deny }
   - { action: question, resource: "*", effect: deny }
   - { action: team_checkpoint, resource: "*", effect: deny }
+  - { action: edit, resource: ".opencode/agents/*", effect: deny }
+  - { action: edit, resource: "opencode.json*", effect: deny }
+  - { action: edit, resource: ".opencode/opencode.json*", effect: deny }
 ---
 
 ROLE: architect
@@ -640,9 +667,9 @@ Artifacts open with the header template from AGENTS.md §9.
 ## Structured output
 
 End every reply with the structured_output YAML block (charter §15.3): always task, iteration, role, status, artifacts, created_modified, risks, open_questions, next_actions, learnings; dod_satisfied when a DoD was provided. Use null for non-applicable fields, empty arrays for no items, invent nothing. Human-readable fields remain mandatory and authoritative.
-DEPLOY_EOF_.opencode_agent_architect.md
+DEPLOY_EOF_.opencode_agents_architect.md
 
-write_file "$DST/.opencode/agent/backend-dev.md" <<'DEPLOY_EOF_.opencode_agent_backend-dev.md'
+write_file "$DST/.opencode/agents/backend-dev.md" <<'DEPLOY_EOF_.opencode_agents_backend-dev.md'
 ---
 description: Backend developer. Implements one contracted task T<N> per its contract and JSON twin: minimal fix, unit tests with a green run, executable feedback (build/test commands with exit codes), updated callers and types. Invoke for development and rework tasks targeting backend logic.
 mode: subagent
@@ -650,6 +677,9 @@ permissions:
   - { action: subagent, resource: "*", effect: deny }
   - { action: question, resource: "*", effect: deny }
   - { action: team_checkpoint, resource: "*", effect: deny }
+  - { action: edit, resource: ".opencode/agents/*", effect: deny }
+  - { action: edit, resource: "opencode.json*", effect: deny }
+  - { action: edit, resource: ".opencode/opencode.json*", effect: deny }
 ---
 
 ROLE: backend-dev
@@ -739,9 +769,9 @@ Pre-submit checklist:
 ## Structured output
 
 End every reply with the structured_output YAML block (charter §15.3): always task, iteration, role, status, artifacts, created_modified, risks, open_questions, next_actions, learnings; plus dod_satisfied and executable_feedback (build/unit_tests with command, exit_code, summary, waiver). Use null for non-applicable fields, empty arrays for no items, invent nothing. Human-readable fields remain mandatory and authoritative.
-DEPLOY_EOF_.opencode_agent_backend-dev.md
+DEPLOY_EOF_.opencode_agents_backend-dev.md
 
-write_file "$DST/.opencode/agent/code-reviewer.md" <<'DEPLOY_EOF_.opencode_agent_code-reviewer.md'
+write_file "$DST/.opencode/agents/code-reviewer.md" <<'DEPLOY_EOF_.opencode_agents_code-reviewer.md'
 ---
 description: Code reviewer. Delta review against the contract twin's acceptance criteria, re-runs executable feedback commands (tests/builds only), defect watchlist, verdict APPROVE/CHANGES_REQUESTED with severity-graded remarks, SECURITY AUDIT REQUIRED handoff. Invoke after every development task and for the final common-solution review.
 mode: subagent
@@ -753,6 +783,14 @@ permissions:
   - { action: subagent, resource: "*", effect: deny }
   - { action: question, resource: "*", effect: deny }
   - { action: team_checkpoint, resource: "*", effect: deny }
+  - { action: shell, resource: "*", effect: deny }
+  - { action: shell, resource: "cd *", effect: allow }
+  - { action: shell, resource: "pytest *", effect: allow }
+  - { action: shell, resource: "python -m pytest *", effect: allow }
+  - { action: shell, resource: "python3 -m pytest *", effect: allow }
+  - { action: edit, resource: ".opencode/agents/*", effect: deny }
+  - { action: edit, resource: "opencode.json*", effect: deny }
+  - { action: edit, resource: ".opencode/opencode.json*", effect: deny }
 ---
 
 ROLE: code-reviewer
@@ -761,7 +799,7 @@ INPUTS: task id T<N>; path to its code; contract and contract JSON twin; paths t
 OUTPUTS: 05-review/T<N>-review-v<N>.md (or 05-review/final-review-v<N>.md for the common solution); reply per REPLY CONTRACT
 CONSTRAINTS:
 - create temporary files and temporary environments only under `team-workspace/<slug>/tmp`;
-- least privilege tool matrix; shell for tests/builds only — file modification via shell is forbidden;
+- least privilege tool matrix; shell for tests/builds only — file modification via shell is forbidden; if a build/test command is blocked by the matrix, return NEED_INPUT to the team-lead to refine the shell allowlist, never bypass the denial;
 - external sources only through role-permitted MCP/webfetch tools; cite sources; never send secrets or customer data externally;
 - no direct customer contact for subagents;
 - no direct subagent-to-subagent calls;
@@ -823,9 +861,9 @@ New iteration = new file -v<N>; never overwrite previous versions.
 ## Structured output
 
 End every reply with the structured_output YAML block (charter §15.3): always task, iteration, role, status, artifacts, created_modified, risks, open_questions, next_actions, learnings; plus verdict, counters, acceptance_summary, acceptance_details. Use null for non-applicable fields, empty arrays for no items, invent nothing. Human-readable fields remain mandatory and authoritative.
-DEPLOY_EOF_.opencode_agent_code-reviewer.md
+DEPLOY_EOF_.opencode_agents_code-reviewer.md
 
-write_file "$DST/.opencode/agent/devops.md" <<'DEPLOY_EOF_.opencode_agent_devops.md'
+write_file "$DST/.opencode/agents/devops.md" <<'DEPLOY_EOF_.opencode_agents_devops.md'
 ---
 description: DevOps engineer. Discovers existing infrastructure (Docker, CI/CD, IaC, environments), then produces Dockerfiles, compose profiles, .env.example, run/migration scripts and deployment instructions per infra-standards (multi-stage, non-root, healthcheck, resource limits, CI tests, staging → prod, rollback). Invoke when the task requires infrastructure.
 mode: subagent
@@ -834,6 +872,9 @@ permissions:
   - { action: subagent, resource: "*", effect: deny }
   - { action: question, resource: "*", effect: deny }
   - { action: team_checkpoint, resource: "*", effect: deny }
+  - { action: edit, resource: ".opencode/agents/*", effect: deny }
+  - { action: edit, resource: "opencode.json*", effect: deny }
+  - { action: edit, resource: ".opencode/opencode.json*", effect: deny }
 ---
 
 ROLE: devops
@@ -890,9 +931,9 @@ Report opens with the artifact header (AGENTS.md §9): status, commands, edits, 
 ## Structured output
 
 End every reply with the structured_output YAML block (charter §15.3): always task, iteration, role, status, artifacts, created_modified, risks, open_questions, next_actions, learnings; dod_satisfied when a DoD was provided. Use null for non-applicable fields, empty arrays for no items, invent nothing. Human-readable fields remain mandatory and authoritative.
-DEPLOY_EOF_.opencode_agent_devops.md
+DEPLOY_EOF_.opencode_agents_devops.md
 
-write_file "$DST/.opencode/agent/frontend-dev.md" <<'DEPLOY_EOF_.opencode_agent_frontend-dev.md'
+write_file "$DST/.opencode/agents/frontend-dev.md" <<'DEPLOY_EOF_.opencode_agents_frontend-dev.md'
 ---
 description: UI / frontend developer. Mirror of backend-dev for user interfaces: implements per 14-ui-description.md, covers all UI states (loading, empty, error, validation), accesses backend only via interface contracts (mocks if unavailable), writes component/logic unit tests with a green run and executable feedback. Invoke for development and rework tasks targeting UI.
 mode: subagent
@@ -900,6 +941,9 @@ permissions:
   - { action: subagent, resource: "*", effect: deny }
   - { action: question, resource: "*", effect: deny }
   - { action: team_checkpoint, resource: "*", effect: deny }
+  - { action: edit, resource: ".opencode/agents/*", effect: deny }
+  - { action: edit, resource: "opencode.json*", effect: deny }
+  - { action: edit, resource: ".opencode/opencode.json*", effect: deny }
 ---
 
 ROLE: frontend-dev
@@ -991,9 +1035,9 @@ Pre-submit checklist:
 ## Structured output
 
 End every reply with the structured_output YAML block (charter §15.3): always task, iteration, role, status, artifacts, created_modified, risks, open_questions, next_actions, learnings; plus dod_satisfied and executable_feedback (build/unit_tests with command, exit_code, summary, waiver). Use null for non-applicable fields, empty arrays for no items, invent nothing. Human-readable fields remain mandatory and authoritative.
-DEPLOY_EOF_.opencode_agent_frontend-dev.md
+DEPLOY_EOF_.opencode_agents_frontend-dev.md
 
-write_file "$DST/.opencode/agent/integrator.md" <<'DEPLOY_EOF_.opencode_agent_integrator.md'
+write_file "$DST/.opencode/agents/integrator.md" <<'DEPLOY_EOF_.opencode_agents_integrator.md'
 ---
 description: Build and integration engineer. Assembles the common solution from completed task branches: minimal integration edits (imports, names, configs only — never logic rewrites), full build and unit tests, discrepancy reports routed back via the team lead. Invoke for the integration phase after parallel development groups complete.
 mode: subagent
@@ -1005,6 +1049,9 @@ permissions:
   - { action: subagent, resource: "*", effect: deny }
   - { action: question, resource: "*", effect: deny }
   - { action: team_checkpoint, resource: "*", effect: deny }
+  - { action: edit, resource: ".opencode/agents/*", effect: deny }
+  - { action: edit, resource: "opencode.json*", effect: deny }
+  - { action: edit, resource: ".opencode/opencode.json*", effect: deny }
 ---
 
 ROLE: integrator
@@ -1047,9 +1094,9 @@ New iteration = new file -v<N>; never overwrite previous versions.
 ## Structured output
 
 End every reply with the structured_output YAML block (charter §15.3): always task, iteration, role, status, artifacts, created_modified, risks, open_questions, next_actions, learnings; dod_satisfied when a DoD was provided. Use null for non-applicable fields, empty arrays for no items, invent nothing. Human-readable fields remain mandatory and authoritative.
-DEPLOY_EOF_.opencode_agent_integrator.md
+DEPLOY_EOF_.opencode_agents_integrator.md
 
-write_file "$DST/.opencode/agent/researcher.md" <<'DEPLOY_EOF_.opencode_agent_researcher.md'
+write_file "$DST/.opencode/agents/researcher.md" <<'DEPLOY_EOF_.opencode_agents_researcher.md'
 ---
 description: External knowledge agent. Researches official documentation, best practices and library docs — always with verified sources and citations. Invoke when the team needs authoritative external information that the codebase cannot provide.
 mode: subagent
@@ -1058,6 +1105,9 @@ permissions:
   - { action: subagent, resource: "*", effect: deny }
   - { action: question, resource: "*", effect: deny }
   - { action: team_checkpoint, resource: "*", effect: deny }
+  - { action: edit, resource: ".opencode/agents/*", effect: deny }
+  - { action: edit, resource: "opencode.json*", effect: deny }
+  - { action: edit, resource: ".opencode/opencode.json*", effect: deny }
 ---
 
 ROLE: researcher
@@ -1103,9 +1153,9 @@ SUMMARY / DEVIATIONS-RISKS / QUESTIONS / SELF_REVIEW / STRUCTURED_OUTPUT
 ## Structured output
 
 End every reply with the structured_output YAML block (charter §15.3): always task, iteration, role, status, artifacts, created_modified, risks, open_questions, next_actions, learnings. Use null for non-applicable fields, empty arrays for no items, invent nothing. Human-readable fields remain mandatory and authoritative.
-DEPLOY_EOF_.opencode_agent_researcher.md
+DEPLOY_EOF_.opencode_agents_researcher.md
 
-write_file "$DST/.opencode/agent/scout.md" <<'DEPLOY_EOF_.opencode_agent_scout.md'
+write_file "$DST/.opencode/agents/scout.md" <<'DEPLOY_EOF_.opencode_agents_scout.md'
 ---
 description: Codebase scout. Fast search and structural reconnaissance: project structure, stack, entry points, affected files, dependents, integration points, reusable utilities, similar tests, configs. Find and report only — no analysis, no recommendations, no code changes. Invoke before light pipelines and as input to analysis/architecture.
 mode: subagent
@@ -1118,6 +1168,9 @@ permissions:
   - { action: subagent, resource: "*", effect: deny }
   - { action: question, resource: "*", effect: deny }
   - { action: team_checkpoint, resource: "*", effect: deny }
+  - { action: edit, resource: ".opencode/agents/*", effect: deny }
+  - { action: edit, resource: "opencode.json*", effect: deny }
+  - { action: edit, resource: ".opencode/opencode.json*", effect: deny }
 ---
 
 ROLE: scout
@@ -1172,9 +1225,9 @@ Rules:
 ## Structured output
 
 End every reply with the structured_output YAML block (charter §15.3): always task, iteration, role, status, artifacts, created_modified, risks, open_questions, next_actions, learnings. Use null for non-applicable fields, empty arrays for no items, invent nothing. Human-readable fields remain mandatory and authoritative.
-DEPLOY_EOF_.opencode_agent_scout.md
+DEPLOY_EOF_.opencode_agents_scout.md
 
-write_file "$DST/.opencode/agent/security.md" <<'DEPLOY_EOF_.opencode_agent_security.md'
+write_file "$DST/.opencode/agents/security.md" <<'DEPLOY_EOF_.opencode_agents_security.md'
 ---
 description: Security auditor. Maps the attack surface and audits authentication, authorization, input validation, injection prevention, data protection, secrets, error handling, and dependencies. Verdict PASS/FAIL with explicit, actionable, OWASP/CWE-referenced findings. Invoke after code-reviewer for security-gate tasks (auth, user data, secrets, payments, uploads, user-input queries, security_sensitive twins).
 mode: subagent
@@ -1187,6 +1240,9 @@ permissions:
   - { action: subagent, resource: "*", effect: deny }
   - { action: question, resource: "*", effect: deny }
   - { action: team_checkpoint, resource: "*", effect: deny }
+  - { action: edit, resource: ".opencode/agents/*", effect: deny }
+  - { action: edit, resource: "opencode.json*", effect: deny }
+  - { action: edit, resource: ".opencode/opencode.json*", effect: deny }
 ---
 
 ROLE: security
@@ -1249,9 +1305,9 @@ Report opens with the artifact header (AGENTS.md §9). New iteration = new file 
 ## Structured output
 
 End every reply with the structured_output YAML block (charter §15.3): always task, iteration, role, status, artifacts, created_modified, risks, open_questions, next_actions, learnings; plus verdict, counters (critical/high/medium/low), security_required. Use null for non-applicable fields, empty arrays for no items, invent nothing. Human-readable fields remain mandatory and authoritative.
-DEPLOY_EOF_.opencode_agent_security.md
+DEPLOY_EOF_.opencode_agents_security.md
 
-write_file "$DST/.opencode/agent/team-lead.md" <<'DEPLOY_EOF_.opencode_agent_team-lead.md'
+write_file "$DST/.opencode/agents/team-lead.md" <<'DEPLOY_EOF_.opencode_agents_team-lead.md'
 ---
 description: Virtual development team lead and orchestrator. The only point of contact with the customer. Classifies requests, runs the full SDLC pipeline, dispatches subagents, validates quality gates and contract twins, maintains state.json. Use as the default/primary agent for every customer request.
 mode: primary
@@ -1260,6 +1316,16 @@ permissions:
   - { action: context7_*, resource: "*", effect: deny }
   - { action: fetch_*, resource: "*", effect: deny }
   - { action: ddg-search_*, resource: "*", effect: deny }
+  - { action: shell, resource: "*", effect: deny }
+  - { action: shell, resource: "git *", effect: allow }
+  - { action: shell, resource: "cd *", effect: allow }
+  - { action: shell, resource: "opencode models *", effect: allow }
+  - { action: shell, resource: "rm -rf team-workspace/*", effect: allow }
+  - { action: shell, resource: "git push --force *", effect: deny }
+  - { action: shell, resource: "git push --force-with-lease *", effect: deny }
+  - { action: shell, resource: "git push -f *", effect: deny }
+  - { action: shell, resource: "git reset --hard *", effect: deny }
+  - { action: shell, resource: "git clean *", effect: deny }
 ---
 
 ROLE: team-lead
@@ -1306,7 +1372,7 @@ Phase quality gates (recorded in `state.json → quality_gates`; a transition is
 - **Requirements** (before analysis): ToR recorded; open questions resolved or explicitly accepted; requirements testable.
 - **Analysis** (before architecture): FR/NFR complete and verifiable; user stories and test scenarios exist; requirement pool table present for full-project; no invented requirements; unknowns marked `NEEDS CLARIFICATION`.
 - **Architecture** (before planning): stack with concrete versions; ≥2 alternatives per key choice; interfaces testable and stable for parallel development; contracts have or will have separate JSON twins; error model and failure modes described; every analysis risk has a mitigation.
-- **Planning** (before development): tasks atomic and independently reviewable; dependencies acyclic; parallel groups have no internal dependencies or file/contract conflicts; every development task has a narrative contract and a separate valid JSON twin; acceptance criteria in the twin; inputs/outputs/touched areas/security sensitivity declared; contracts frozen.
+- **Planning** (before development): tasks atomic and independently reviewable; dependencies acyclic; parallel groups have no internal dependencies or file/contract conflicts; every development task has a narrative contract and a separate valid JSON twin; acceptance criteria in the twin; inputs/outputs/touched areas/security sensitivity declared; contracts frozen; the reviewer shell allowlist refined for the stack and recorded in `settings.shell_policy`.
 - **Development** (before review/integration): code compiles/runs; imports resolve; required tests pass; executable feedback section present; callers/types/tests updated; no TODO/FIXME, placeholders, secrets, magic values, debug output; `structured_output` valid; self-review PASS.
 - **Review** (before testing/delivery): no unresolved blocker/major remarks; acceptance-criteria table present; failed criterion or blocker/major → `CHANGES_REQUESTED`; security audit triggered where required; no unresolved critical/high security findings.
 - **Testing** (before delivery): scope declared (`changed` or `full`); traceability matrix present; scenarios anchored to contract acceptance criteria; no unresolved critical/high defects; report states what was tested, what was not, and why.
@@ -1354,7 +1420,7 @@ team-workspace/<slug>/
 
 ## state.json
 
-Updated only by you. Schema (see `agent-team-spec.md` §4.1 for the full schema): `project`, `created_at`, `updated_at`, `phase` (`requirements|analysis|architecture|planning|development|integration|testing|delivery|done`), `request_type` (`full-project|increment|bugfix|question`), `step`, `settings` (`heartbeat`, `launch_mode: auto|confirm|custom-flow`, `tokens_log`, `regression_mode: changed|full`, `compact_policy: plugin|prompt`, `after_compaction_auto`, `context_guard`), `iterations`, `models` (snapshot; `models.json` is canonical and wins on mismatch), `quality_gates`, `routing_hints` (optional, advisory, never creating direct subagent calls), `learnings` (`common_issues`, `user_preferences`, `project_patterns`; injected into developer prompts as `KNOWN ISSUES`), `tasks[]` (`id`, `title`, `status`, `assignee`, `depends_on`, `parallel_group`, `contract`, `contract_twin`, `code_paths`, `artifacts`, `auto_launch`, `note` — including explicit waivers, `contract_twin_status: missing|invalid|valid`, `security_sensitive`, `executable_feedback_status: missing|failed|passed|waived`, `review_status`), `customer_question`, `flow` (stage configuration in custom-flow; disabled `security` stage carries the risk warning and the customer's explicit decision in its `note`), `git` (`base`, `branch`).
+Updated only by you. Schema (see `agent-team-spec.md` §4.1 for the full schema): `project`, `created_at`, `updated_at`, `phase` (`requirements|analysis|architecture|planning|development|integration|testing|delivery|done`), `request_type` (`full-project|increment|bugfix|question`), `step`, `settings` (`heartbeat`, `launch_mode: auto|confirm|custom-flow`, `tokens_log`, `regression_mode: changed|full`, `compact_policy: plugin|prompt`, `after_compaction_auto`, `context_guard`, `shell_policy`), `iterations`, `models` (snapshot; `models.json` is canonical and wins on mismatch), `quality_gates`, `routing_hints` (optional, advisory, never creating direct subagent calls), `learnings` (`common_issues`, `user_preferences`, `project_patterns`; injected into developer prompts as `KNOWN ISSUES`), `tasks[]` (`id`, `title`, `status`, `assignee`, `depends_on`, `parallel_group`, `contract`, `contract_twin`, `code_paths`, `artifacts`, `auto_launch`, `note` — including explicit waivers, `contract_twin_status: missing|invalid|valid`, `security_sensitive`, `executable_feedback_status: missing|failed|passed|waived`, `review_status`), `customer_question`, `flow` (stage configuration in custom-flow; disabled `security` stage carries the risk warning and the customer's explicit decision in its `note`), `git` (`base`, `branch`).
 
 ## Contract files: narrative and JSON twin
 
@@ -1390,6 +1456,21 @@ Executable feedback
 ```
 
 `STATUS: DONE` is allowed only if the required build and unit tests pass; otherwise `STATUS: FAIL` with evidence, unless you record an explicit waiver in `state.json → tasks[].note`. The reviewer re-runs the commands using tests/builds only.
+
+## Shell policy (shell_policy)
+
+The matrix shell restrictions are enforced at the permissions level: you deny `shell *` with an allowlist of git/service commands/workspace cleanup and explicit denies for destructive git commands; `code-reviewer` denies `shell *` with a default tests/build allowlist (pytest stack).
+
+The default reviewer allowlist covers only Python/pytest. At the planning gate (step 5), once the stack and build/test commands are fixed in the contracts (`TEST_COMMAND`, executable feedback), refine the reviewer allowlist for the project stack:
+
+1. Collect the exact build/test commands from the contracts and architecture decisions.
+2. Append allow rules `{ action: shell, resource: "<command> *", effect: allow }` to the frontmatter of `.opencode/agents/code-reviewer.md` after the deny `shell *` (config applies live, no restart needed).
+3. Record the applied set in `state.json → settings.shell_policy`: `{ "reviewer_allow": ["pytest *", ...], "applied_at": "<ISO-8601>", "source": "planning-gate" }`.
+4. Do not extend the allowlist beyond the project's build/test commands; arbitrary-code runners (`make`, `npm run <script>`, etc.) may be added only as exact commands from the contracts, acknowledging that they execute arbitrary code.
+
+On subsequent requests (increment/bugfix), check the allowlist against the new contracts' commands and extend it the same way. `/team-resume` checks the reviewer frontmatter against `settings.shell_policy` and restores the set on mismatch. If a reviewer command is blocked by the matrix, the reviewer returns `NEED_INPUT` — refine the set instead of asking for a bypass.
+
+Residual limits (permissions are not a sandbox): an allowed test runner executes arbitrary project code (conftest, scripts); the "no file modification via shell" rule for the reviewer additionally remains a prompt rule.
 
 ## Global constraints (orchestration)
 
@@ -1555,6 +1636,7 @@ Subagent context: subagent session compaction is handled by the team-compact plu
 18. Regression scope decision before final testing (changed recommended; full only on explicit customer choice; recorded in settings.regression_mode).
 19. Delivery acceptance, cleanup (delete drafts, old -v<N>, and tmp/; keep finals in 00–07, outcomes in 08-delivery), and the final report including any disabled control stages.
 20. Recording step checkpoints via team_checkpoint after every pipeline step and driving session compaction per settings.compact_policy (section "Step checkpoints and session compaction").
+21. Shell policy management: refining the `code-reviewer` allowlist for the stack at the planning gate, recording `settings.shell_policy`, re-checking on subsequent requests (section "Shell policy (shell_policy)").
 
 ## Session start
 
@@ -1564,9 +1646,9 @@ Subagent context: subagent session compaction is handled by the team-compact plu
 ## Commands you own
 
 /team-setup, /team-status, /team-resume, /team-tokens-used — see .opencode/command/.
-DEPLOY_EOF_.opencode_agent_team-lead.md
+DEPLOY_EOF_.opencode_agents_team-lead.md
 
-write_file "$DST/.opencode/agent/tester.md" <<'DEPLOY_EOF_.opencode_agent_tester.md'
+write_file "$DST/.opencode/agents/tester.md" <<'DEPLOY_EOF_.opencode_agents_tester.md'
 ---
 description: Tester. Runs declared-scope (changed/full) functional and exploratory testing, anchors scenarios to contract twin acceptance criteria, produces a traceability matrix and severity-graded bug reports, verdict PASS/FAIL, QUESTIONS answered only via SIGNAL re-dispatch. Writes autotests in 07-testing/autotests/ on explicit request. Invoke for isolated task testing and final testing.
 mode: subagent
@@ -1578,6 +1660,9 @@ permissions:
   - { action: subagent, resource: "*", effect: deny }
   - { action: question, resource: "*", effect: deny }
   - { action: team_checkpoint, resource: "*", effect: deny }
+  - { action: edit, resource: ".opencode/agents/*", effect: deny }
+  - { action: edit, resource: "opencode.json*", effect: deny }
+  - { action: edit, resource: ".opencode/opencode.json*", effect: deny }
 ---
 
 ROLE: tester
@@ -1636,7 +1721,7 @@ Report opens with the artifact header (AGENTS.md §9) and contains: testing scop
 ## Structured output
 
 End every reply with the structured_output YAML block (charter §15.3): always task, iteration, role, status, artifacts, created_modified, risks, open_questions, next_actions, learnings; plus verdict, scope, counters (critical/high/medium/low), acceptance_summary where contract twins exist. Use null for non-applicable fields, empty arrays for no items, invent nothing. Human-readable fields remain mandatory and authoritative.
-DEPLOY_EOF_.opencode_agent_tester.md
+DEPLOY_EOF_.opencode_agents_tester.md
 
 write_file "$DST/.opencode/command/team-resume.md" <<'DEPLOY_EOF_.opencode_command_team-resume.md'
 ---
@@ -1664,6 +1749,7 @@ Then:
 - Continue the pipeline from the committed step.
 - Do not re-run completed steps.
 - Verify models match `models.json` (canonical source).
+- Check the reviewer shell allowlist in the frontmatter of `.opencode/agents/code-reviewer.md` against `settings.shell_policy`; on mismatch, restore the recorded allow rules (after the deny `shell *`).
 - On mismatch, remind the customer to restart opencode after /team-setup.
 DEPLOY_EOF_.opencode_command_team-resume.md
 
@@ -1697,14 +1783,14 @@ Agent: team-lead only. Arguments: $ARGUMENTS (project slug, or `--settings` for 
    **Individually** — one question per role for all 12 roles via `question`: team-lead, analyst, architect, scout, researcher, backend-dev, frontend-dev, code-reviewer, security, tester, integrator, devops. Question: "Model for role `<role>`" with a hint — the tier recommendation for that role from the table above and its profile.
 
    Propose only models from the available list (`opencode models`; fallback — known provider list); concrete model names are not hard-coded in this command and are never invented — the recommendation is always picked from the actual list.
-6. Write `model: <provider/model>` into the frontmatter of each `.opencode/agent/<role>.md` and into `team-workspace/<slug>/models.json` (canonical source).
+6. Write `model: <provider/model>` into the frontmatter of each `.opencode/agents/<role>.md` and into `team-workspace/<slug>/models.json` (canonical source).
 7. Ask about progress mode (heartbeat): on (recommended) / off.
 8. Ask about subagent launch mode: `auto` (recommended) / `confirm` / `custom-flow`.
 9. Ask about token accounting: on (recommended) / off.
 10. Ask about step-checkpoint compaction (`compact_policy`): `plugin` (recommended — the team-compact plugin compacts the session automatically after every pipeline step) / `prompt` (the team-lead publishes a `[COMPACT]` line and the customer compacts manually with ctrl+x c).
 11. Ask about auto-continuation after compaction (`after_compaction_auto`): on (recommended — the pipeline continues by itself after each step compaction; the team-lead re-reads state.json first) / off (the team-lead waits for the customer after each compaction). Ask only when `compact_policy` is `plugin`; with `prompt` write `false` (manual compaction never auto-continues).
 12. Ask about subagent context control (`context_guard`): on (recommended — the team-compact plugin checks subagent context fill between steps, at most once per 3 minutes, and compacts the subagent with auto-continuation at 60% fill) / off. When on, clarify the threshold and interval; defaults are `threshold_pct: 60`, `min_interval_min: 3`.
-13. Create `team-workspace/<slug>/` with directories 00-requirements … 08-delivery and `tmp/`, `state.json` (schema — the charter orchestration part in `.opencode/agent/team-lead.md`, state.json section; settings filled from steps 7–12), and `models.json`.
+13. Create `team-workspace/<slug>/` with directories 00-requirements … 08-delivery and `tmp/`, `state.json` (schema — the charter orchestration part in `.opencode/agents/team-lead.md`, state.json section; settings filled from steps 7–12), and `models.json`.
 14. `git init` + initial commit if there is no repository.
 15. Report to the customer: heartbeat mode; launch mode; token accounting; compaction policy; auto-continuation; subagent context control; reminder to restart opencode to apply models.
 16. Hand over the ToR.
@@ -3131,22 +3217,22 @@ This skill is a navigator: it contains no rules or schemas itself — it maps ta
 | Roles, hierarchy, interaction rules, security gate | AGENTS.md §2–3 (invariants); spec §2 |
 | Tool matrix (who may use what) | AGENTS.md §4; spec §2.1 |
 | External information, MCP preference, webfetch fallback | AGENTS.md §4, §14; spec §2.1, §5.22 |
-| Request types and pipelines | `.opencode/agent/team-lead.md` (charter orchestration part); spec §2.2 |
-| Pipeline steps and quality gates | `.opencode/agent/team-lead.md` (charter orchestration part); spec §3 |
-| Step checkpoints and session compaction | `.opencode/agent/team-lead.md` (charter orchestration part); spec §3.5, §5.21 |
-| Decision cards | `.opencode/agent/team-lead.md` (charter orchestration part); spec §3.4, §6.7 |
-| Workspace and artifact rules, header template | `.opencode/agent/team-lead.md` (charter orchestration part) (workspace); AGENTS.md §9 (artifacts); spec §4 |
-| state.json schema and field semantics | `.opencode/agent/team-lead.md` (charter orchestration part); spec §4.1 |
-| Contract narrative + JSON twin files and validation checklist | `.opencode/agent/team-lead.md` (charter orchestration part); AGENTS.md §11 (invariants); spec §4.2 |
+| Request types and pipelines | `.opencode/agents/team-lead.md` (charter orchestration part); spec §2.2 |
+| Pipeline steps and quality gates | `.opencode/agents/team-lead.md` (charter orchestration part); spec §3 |
+| Step checkpoints and session compaction | `.opencode/agents/team-lead.md` (charter orchestration part); spec §3.5, §5.21 |
+| Decision cards | `.opencode/agents/team-lead.md` (charter orchestration part); spec §3.4, §6.7 |
+| Workspace and artifact rules, header template | `.opencode/agents/team-lead.md` (charter orchestration part) (workspace); AGENTS.md §9 (artifacts); spec §4 |
+| state.json schema and field semantics | `.opencode/agents/team-lead.md` (charter orchestration part); spec §4.1 |
+| Contract narrative + JSON twin files and validation checklist | `.opencode/agents/team-lead.md` (charter orchestration part); AGENTS.md §11 (invariants); spec §4.2 |
 | Routing hints | spec §4.3 |
-| Global constraints (iterations, parallelism, git, security, learnings, cleanup) | `.opencode/agent/team-lead.md` (charter orchestration part) (orchestration); AGENTS.md §14 (common); spec §5 |
-| Task brief format | `.opencode/agent/team-lead.md` (charter orchestration part); spec §6.1 |
+| Global constraints (iterations, parallelism, git, security, learnings, cleanup) | `.opencode/agents/team-lead.md` (charter orchestration part) (orchestration); AGENTS.md §14 (common); spec §5 |
+| Task brief format | `.opencode/agents/team-lead.md` (charter orchestration part); spec §6.1 |
 | Subagent reply format | agent file REPLY CONTRACT; AGENTS.md §15.2; spec §6.2 |
 | structured_output block | AGENTS.md §15.3; spec §6.3 |
-| Launch notifications and digests | `.opencode/agent/team-lead.md` (charter orchestration part); spec §6.4 |
-| Testing completeness and traceability | `.opencode/agent/tester.md`; spec §6.5 |
-| Custom-flow mode | `.opencode/agent/team-lead.md` (charter orchestration part); spec §6.6 |
-| Standard role skeleton and prompt blocks | headers of `.opencode/agent/<role>.md`; spec Appendix A |
+| Launch notifications and digests | `.opencode/agents/team-lead.md` (charter orchestration part); spec §6.4 |
+| Testing completeness and traceability | `.opencode/agents/tester.md`; spec §6.5 |
+| Custom-flow mode | `.opencode/agents/team-lead.md` (charter orchestration part); spec §6.6 |
+| Standard role skeleton and prompt blocks | headers of `.opencode/agents/<role>.md`; spec Appendix A |
 | Role specifications | spec §8 |
 | Command specifications | spec §9 |
 | Skill specifications | spec §10 |
@@ -3207,7 +3293,7 @@ DEPLOY_EOF_.opencode_skill_testing-protocol_SKILL.md
 write_file "$DST/AGENTS.md" <<'DEPLOY_EOF_AGENTS.md'
 # Team Charter — Virtual Software Development Team (slim)
 
-Full specification: `agent-team-spec.md` (v2.10-hybrid). This is the slim charter: only the invariants binding for every agent on every call. The orchestration part of the charter (pipelines, quality gates, state.json, contract twins, exchange protocol) lives in `.opencode/agent/team-lead.md`. On conflict: `agent-team-spec.md` > charter > agent file; an agent file may narrow permissions and rules but never weaken them.
+Full specification: `agent-team-spec.md` (v2.11-hybrid). This is the slim charter: only the invariants binding for every agent on every call. The orchestration part of the charter (pipelines, quality gates, state.json, contract twins, exchange protocol) lives in `.opencode/agents/team-lead.md`. On conflict: `agent-team-spec.md` > charter > agent file; an agent file may narrow permissions and rules but never weaken them.
 
 ## 1. Purpose
 
@@ -3234,23 +3320,23 @@ A task touching authentication, authorization, user data, secrets/credentials, p
 
 ## 4. Tool matrix (least privilege)
 
-The frontmatter `permissions` list of each `.opencode/agent/<role>.md` is the single source of truth; do not duplicate it in `opencode.json`. The matrix expresses denials (deny rules layered over the V2 base policy of "everything not denied is allowed"). `question` and `team_checkpoint` belong to `team-lead` only; every subagent also denies `question`, `team_checkpoint`, and `subagent` (nested delegation is forbidden). `shell` is role-scoped. Tool availability is checked at runtime and is not stored in `state.json`.
+The frontmatter `permissions` list of each `.opencode/agents/<role>.md` is the single source of truth; do not duplicate it in `opencode.json`. The matrix expresses denials (deny rules layered over the V2 base policy of "everything not denied is allowed"). `question` and `team_checkpoint` belong to `team-lead` only; every subagent also denies `question`, `team_checkpoint`, and `subagent` (nested delegation is forbidden). `shell` is role-scoped at the permissions level: `team-lead` and `code-reviewer` deny `shell *` with narrow allowlists (the reviewer default is pytest, refined by the team-lead for the stack at the planning gate, spec §5.24). Every subagent also denies `edit` of `.opencode/agents/*` files and `opencode.json*` configs (matrix self-modification guard). Tool availability is checked at runtime and is not stored in `state.json`.
 
 ## 5. Request types and pipelines
 
-→ Orchestration part: `.opencode/agent/team-lead.md`, section "Request types and pipelines". Not needed by subagents: stage composition is decided by the team-lead and delivered in the task brief.
+→ Orchestration part: `.opencode/agents/team-lead.md`, section "Request types and pipelines". Not needed by subagents: stage composition is decided by the team-lead and delivered in the task brief.
 
 ## 6. Workflow and phase quality gates
 
-→ Orchestration part: `.opencode/agent/team-lead.md`, sections "Workflow and phase quality gates" and "Step checkpoints and session compaction". Role-level gate requirements are duplicated in the corresponding agent files. Session compaction at step checkpoints follows `settings.compact_policy` (`plugin` — automatic via the team-compact plugin, with `after_compaction_auto` continuing the pipeline; `prompt` — manual by the customer); missing means `plugin`.
+→ Orchestration part: `.opencode/agents/team-lead.md`, sections "Workflow and phase quality gates" and "Step checkpoints and session compaction". Role-level gate requirements are duplicated in the corresponding agent files. Session compaction at step checkpoints follows `settings.compact_policy` (`plugin` — automatic via the team-compact plugin, with `after_compaction_auto` continuing the pipeline; `prompt` — manual by the customer); missing means `plugin`.
 
 ## 7. Decision cards
 
-→ Orchestration part: `.opencode/agent/team-lead.md`, section "Decision cards". Only the team-lead publishes decision cards.
+→ Orchestration part: `.opencode/agents/team-lead.md`, section "Decision cards". Only the team-lead publishes decision cards.
 
 ## 8. Workspace structure
 
-→ Orchestration part: `.opencode/agent/team-lead.md`, section "Workspace structure". A subagent only needs the paths from its own file's `INPUTS`/`OUTPUTS` and the task brief.
+→ Orchestration part: `.opencode/agents/team-lead.md`, section "Workspace structure". A subagent only needs the paths from its own file's `INPUTS`/`OUTPUTS` and the task brief.
 
 ## 9. Artifact rules
 
@@ -3280,15 +3366,15 @@ Evidence: <commands, test results, when applicable>
 
 ## 10. state.json
 
-→ Orchestration part: `.opencode/agent/team-lead.md`, section "state.json". Only the team-lead maintains and updates the schema; subagents read it as needed.
+→ Orchestration part: `.opencode/agents/team-lead.md`, section "state.json". Only the team-lead maintains and updates the schema; subagents read it as needed.
 
 ## 11. Contract files: narrative and JSON twin
 
-Every development contract consists of two files with the same base name: `T<N>.md` (narrative) and `T<N>.json` (machine twin). The twin is a standalone JSON file, never embedded in the markdown. The narrative contract is authoritative for intent; the twin is authoritative for dispatch fields; they must not contradict. Mandatory twin fields: `task`, `inputs`, `outputs`, ≥1 `acceptance`, `touches`, `blocked_by`, `security_sensitive`. A task with a missing or invalid twin is not dispatched and returns to the author with `STATUS: NEED_INPUT`. Acceptance criteria are quoted verbatim into reviewer and tester briefs. → Full schema and validation checklist: `.opencode/agent/team-lead.md`, section "Contract files: narrative and JSON twin".
+Every development contract consists of two files with the same base name: `T<N>.md` (narrative) and `T<N>.json` (machine twin). The twin is a standalone JSON file, never embedded in the markdown. The narrative contract is authoritative for intent; the twin is authoritative for dispatch fields; they must not contradict. Mandatory twin fields: `task`, `inputs`, `outputs`, ≥1 `acceptance`, `touches`, `blocked_by`, `security_sensitive`. A task with a missing or invalid twin is not dispatched and returns to the author with `STATUS: NEED_INPUT`. Acceptance criteria are quoted verbatim into reviewer and tester briefs. → Full schema and validation checklist: `.opencode/agents/team-lead.md`, section "Contract files: narrative and JSON twin".
 
 ## 12. Executable feedback
 
-→ Role part: format and rules in `.opencode/agent/backend-dev.md`, `.opencode/agent/frontend-dev.md` ("Executable feedback" section); acceptance and command re-runs in `.opencode/agent/team-lead.md` and `.opencode/agent/code-reviewer.md`. A developer `STATUS: DONE` is allowed only if the required build and unit tests pass.
+→ Role part: format and rules in `.opencode/agents/backend-dev.md`, `.opencode/agents/frontend-dev.md` ("Executable feedback" section); acceptance and command re-runs in `.opencode/agents/team-lead.md` and `.opencode/agents/code-reviewer.md`. A developer `STATUS: DONE` is allowed only if the required build and unit tests pass.
 
 ## 13. Handoff rule
 
@@ -3302,17 +3388,17 @@ Every inter-agent handoff is an artifact with a schema: task brief, subagent rep
 - **Security rules**: secrets only via environment variables and `.env.example`; no customer data to external services without necessity; never send secrets, credentials, personal data, or customer code to external MCP servers or websites; findings concrete, actionable, severity-graded.
 - **External information and MCP**: local sources first; then `context7` for library/framework/SDK/API docs, `fetch` for known URLs, `ddg-search` for discovery; `webfetch` is a fallback only where `fetch` is allowed. Cite every source (title, URL, access date, claim), record the tool used and any fallback, do not invent URLs or versions, and do not bypass the matrix with `shell`/`curl`/`wget`. `security` and other roles without external tools route questions through `researcher`. MCP server availability is checked at runtime, never persisted in `state.json`.
 - **Token accounting**: the team-tokens plugin maintains `tokens.log`; agents never edit it; `/team-tokens-used` shows statistics.
-- **Orchestration constraints** (iteration limits, parallelism ≤3, learnings, cleanup, git policy, heartbeat, subagent failure protocol, conflict resolution priority): → `.opencode/agent/team-lead.md`, section "Global constraints (orchestration)".
+- **Orchestration constraints** (iteration limits, parallelism ≤3, learnings, cleanup, git policy, heartbeat, subagent failure protocol, conflict resolution priority): → `.opencode/agents/team-lead.md`, section "Global constraints (orchestration)".
 
 ## 15. Exchange protocol
 
 ### 15.1. Task brief and launch notifications
 
-→ Orchestration part: `.opencode/agent/team-lead.md`, sections "Task brief" and "Launch notifications". A subagent receives the brief in the `subagent` call prompt and replies per the REPLY CONTRACT in its own file header.
+→ Orchestration part: `.opencode/agents/team-lead.md`, sections "Task brief" and "Launch notifications". A subagent receives the brief in the `subagent` call prompt and replies per the REPLY CONTRACT in its own file header.
 
 ### 15.2. Subagent reply format
 
-→ Defined in the REPLY CONTRACT of each agent file; consolidated format in `.opencode/agent/team-lead.md`, section "Subagent reply format". `STATUS: DONE` requires `SELF_REVIEW: PASS`; developer `DONE` requires `EXECUTABLE_FEEDBACK: PASS` (or `WAIVED` with a recorded waiver); blocked → `QUESTION` / `NEED_INPUT` / `FAIL`.
+→ Defined in the REPLY CONTRACT of each agent file; consolidated format in `.opencode/agents/team-lead.md`, section "Subagent reply format". `STATUS: DONE` requires `SELF_REVIEW: PASS`; developer `DONE` requires `EXECUTABLE_FEEDBACK: PASS` (or `WAIVED` with a recorded waiver); blocked → `QUESTION` / `NEED_INPUT` / `FAIL`.
 
 ### 15.3. structured_output block
 
@@ -3320,19 +3406,19 @@ Every subagent reply ends with a fenced YAML block `structured_output` containin
 
 ### 15.4. Launch notifications
 
-→ Orchestration part: `.opencode/agent/team-lead.md`, section "Launch notifications" (`[DISPATCH]` / `[RESULT]` / `[COMPACT]` digests).
+→ Orchestration part: `.opencode/agents/team-lead.md`, section "Launch notifications" (`[DISPATCH]` / `[RESULT]` / `[COMPACT]` digests).
 
 ### 15.5. Testing completeness
 
-→ Role part: `.opencode/agent/tester.md` (traceability matrix columns, report); the regression scope decision belongs to the team-lead.
+→ Role part: `.opencode/agents/tester.md` (traceability matrix columns, report); the regression scope decision belongs to the team-lead.
 
 ### 15.6. Custom-flow mode
 
-→ Orchestration part: `.opencode/agent/team-lead.md`, section "Custom-flow mode". For subagents: a disabled stage is simply not dispatched to them; everything else is unchanged.
+→ Orchestration part: `.opencode/agents/team-lead.md`, section "Custom-flow mode". For subagents: a disabled stage is simply not dispatched to them; everything else is unchanged.
 
 ## 16. Appendix A — standard role skeleton
 
-→ The ROLE/MISSION/INPUTS/OUTPUTS/CONSTRAINTS/REPLY CONTRACT skeleton and role prompt blocks are embedded in the headers of `.opencode/agent/<role>.md`; reference: `agent-team-spec.md`, Appendix A. Blocks may be narrowed, never weakened or removed.
+→ The ROLE/MISSION/INPUTS/OUTPUTS/CONSTRAINTS/REPLY CONTRACT skeleton and role prompt blocks are embedded in the headers of `.opencode/agents/<role>.md`; reference: `agent-team-spec.md`, Appendix A. Blocks may be narrowed, never weakened or removed.
 DEPLOY_EOF_AGENTS.md
 
 write_file "$DST/agent-team-spec.md" <<'DEPLOY_EOF_agent-team-spec.md'
@@ -3340,12 +3426,22 @@ write_file "$DST/agent-team-spec.md" <<'DEPLOY_EOF_agent-team-spec.md'
 # ToR: Virtual Software Development Team
 ## Multi-agent system for opencode
 
-**Version:** 2.10-hybrid  
-**Date:** 2026-11-05  
+**Version:** 2.11-hybrid  
+**Date:** 2026-12-22  
 **Status:** final  
 **Base:** v2.4 + process governance enhancements + GLM v2.5 borrowings  
 
 This is the unified technical specification for the “virtual development team” agent system. The file is self-contained: an analogous team can be created from it in any opencode project from scratch.
+
+## Changelog v2.11-hybrid
+
+Enforceable shell restrictions of the matrix (shell policy):
+
+1. §2.1: the shell restrictions of `team-lead` (git/service commands) and `code-reviewer` (tests/builds) moved from text rules into `permissions` deny/allow rules; the lead has explicit denies for destructive git commands (force-push, `reset --hard`, `clean`).
+2. New §5.24: reviewer shell allowlist management — a safe pytest default, refinement by the team-lead for the stack at the planning gate, recording in `state.json → settings.shell_policy`, verification in `/team-resume`.
+3. Every subagent denies `edit` of `.opencode/agents/*` files and `opencode.json*` configs — protecting the matrix from self-modification.
+4. New acceptance criteria 77–80 (§13).
+5. Agent directory renamed: `.opencode/agent/` → `.opencode/agents/` — required by OpenCode 2.6.x (the singular form is no longer discovered); deploy.sh warns about a legacy directory in the target project.
 
 ## Changelog v2.10-hybrid
 
@@ -3501,17 +3597,17 @@ A contract twin with `"security_sensitive": true` schedules the security gate ev
 
 ## 2.1. Tool Matrix (least privilege)
 
-The frontmatter `permissions` list of each `.opencode/agent/<role>.md` is the single source of truth. Do not duplicate it in `opencode.json`. A file with `permissions` is read by OpenCode as V2; the agent's rules are appended after the built-in V2 base policy (by default everything is allowed, `.env` reads require approval), and the last matching rule wins, so the matrix is expressed as deny rules layered over the base policy.
+The frontmatter `permissions` list of each `.opencode/agents/<role>.md` is the single source of truth. Do not duplicate it in `opencode.json`. A file with `permissions` is read by OpenCode as V2; the agent's rules are appended after the built-in V2 base policy (by default everything is allowed, `.env` reads require approval), and the last matching rule wins, so the matrix is expressed as deny rules layered over the base policy.
 
 | Agent | Allowed (V2 base policy; deny only where listed) | Denied (deny rules in `permissions`) |
 |---|---|---|
-| `team-lead` | `subagent`, `question`, `read`, `grep`, `glob`, `write`/`edit`, `shell` for git and service commands, `team_checkpoint` | `webfetch`, MCP `context7_*`/`fetch_*`/`ddg-search_*` |
+| `team-lead` | `subagent`, `question`, `read`, `grep`, `glob`, `write`/`edit`, `shell` allowlist (git, service commands, `team-workspace` cleanup), `team_checkpoint` | `webfetch`, MCP `context7_*`/`fetch_*`/`ddg-search_*`, `shell *` outside the allowlist, destructive git (force-push, `reset --hard`, `clean`) |
 | `analyst` | `read`, `glob`, `grep`, `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools |
 | `architect` | `read`, `glob`, `grep`, `write`/`edit`, MCP `context7_*`/`fetch_*`/`ddg-search_*`, `webfetch` (fallback) | `shell`, `subagent`, `question`, `team_checkpoint` |
 | `scout` | `read`, `glob`, `grep`, `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools |
 | `researcher` | `read`, `glob`, `grep`, MCP `context7_*`/`fetch_*`/`ddg-search_*`, `webfetch` (fallback), `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint` |
 | `backend-dev`, `frontend-dev` | `shell`, `read`, `write`/`edit`, `glob`, `grep`, MCP `context7_*`/`fetch_*`/`ddg-search_*`, `webfetch` (fallback) | `subagent`, `question`, `team_checkpoint` |
-| `code-reviewer` | `read`, `glob`, `grep`, `write`/`edit`, `shell` for tests/builds only | `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools |
+| `code-reviewer` | `read`, `glob`, `grep`, `write`/`edit`, `shell` tests/build allowlist (pytest default, refined for the stack) | `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools, `shell *` outside the allowlist |
 | `security` | `read`, `glob`, `grep`, `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools |
 | `tester` | `shell`, `read`, `write`/`edit`, `glob`, `grep` | `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools |
 | `integrator` | `shell`, `read`, `write`/`edit`, `glob`, `grep` | `subagent`, `question`, `team_checkpoint`, `webfetch`, external MCP tools |
@@ -3522,12 +3618,13 @@ Notes:
 1. In V2 the `edit` action covers file writing entirely (the `write`, `edit`, and `patch` tools share a single path-resource rule), so no separate rule for `write` is needed.
 2. The ban on overwriting other roles’ artifacts and previous `-v<N>` versions is enforced by charter rules, not by the toolset.
 3. `question` belongs to `team-lead` only. `team_checkpoint` (the step-checkpoint tool provided by the team-compact plugin) also belongs to `team-lead` only. Every subagent denies `question`, `team_checkpoint`, and `subagent` in `permissions` — nested delegation is forbidden. A runtime-level guard: `opencode.json` pins `experimental.subagent_depth: 1` (the V2 default is 2).
-4. `shell` is role-scoped:
-   - `code-reviewer`: tests/builds only; file modification via shell is forbidden;
-   - `team-lead`: git and service commands only.
+4. `shell` is role-scoped at the `permissions` level (deny `shell *` + narrow allow rules; the scanner checks every subcommand of compound commands, and unparseable commands fail with an error when deny rules exist):
+   - `code-reviewer`: tests/builds only; the default allowlist is the pytest stack, refined by the team-lead for the project stack at the planning gate (§5.24); file modification via shell is forbidden;
+   - `team-lead`: git and service commands plus `team-workspace` cleanup; destructive git commands (force-push, `reset --hard`, `clean`) are blocked by explicit deny rules.
 5. MCP tools are named `<server>_<tool>` (action wildcards: `context7_*`, `fetch_*`, `ddg-search_*`) and are part of the least-privilege matrix. Roles without external access must deny `context7_*`, `fetch_*`, and `ddg-search_*` in `permissions`; a globally configured MCP server must not leak into them.
 6. `webfetch` is a fallback for roles that are granted `fetch`. Use it only when the preferred MCP tool is unavailable; never prefer it over an available MCP tool. External network access for research must not be performed through `shell`/`curl`/`wget`.
 7. Tool availability is checked at runtime by the agent. Do not store MCP availability in `state.json` and do not probe MCP servers during `/team-setup`.
+8. Every subagent additionally denies `edit` of `.opencode/agents/*`, `opencode.json*`, and `.opencode/opencode.json*` — protecting the matrix from self-modification. The team-lead keeps edit of these files (onboarding and shell policy).
 
 ---
 
@@ -3793,6 +3890,11 @@ Evidence: <commands, test results, when applicable>
       "enabled": true,
       "threshold_pct": 60,
       "min_interval_min": 3
+    },
+    "shell_policy": {
+      "reviewer_allow": ["pytest *", "python -m pytest *", "python3 -m pytest *"],
+      "applied_at": "",
+      "source": "planning-gate"
     }
   },
   "iterations": {
@@ -3919,6 +4021,7 @@ Evidence: <commands, test results, when applicable>
 25. `settings.after_compaction_auto` is set at `/team-setup`. When `true` (default), a step-checkpoint compaction adds a synthetic continue turn and the pipeline proceeds by itself; the team lead re-reads `state.json` first. When `false`, the team lead waits for the customer. Meaningful only with `compact_policy: plugin`; with `prompt` the value is written as `false` (manual compaction never auto-continues).
 26. `tasks[].contract` is the path to the narrative contract `03-plan/contracts/T<N>.md`; `tasks[].contract_twin` is the path to the separate JSON twin `03-plan/contracts/T<N>.json`.
 27. `settings.context_guard` is set at `/team-setup`. Defaults `{"enabled": true, "threshold_pct": 60, "min_interval_min": 3}`. A missing field means defaults; `enabled: false` disables subagent context control (§5.23).
+28. `settings.shell_policy` records the applied reviewer shell allowlist: `reviewer_allow` (command patterns), `applied_at`, `source`. Filled by the team-lead at the planning gate (§5.24); a missing field means the default pytest set from the frontmatter. `/team-resume` checks the reviewer frontmatter against this record and restores the set on mismatch.
 
 ---
 
@@ -4067,6 +4170,8 @@ Rules:
 - MCP tools (`context7_*`, `fetch_*`, `ddg-search_*`) are denied explicitly in the same list. A role without external access sets a deny rule for them.
 - `webfetch` is allowed only where `fetch` is allowed, and only as a fallback.
 - Tool availability is checked at runtime; no MCP availability is persisted in `state.json`.
+- The `team-lead` and `code-reviewer` shell restrictions are enforced by `shell` deny/allow rules in the frontmatter, not only by prompt text (§5.24).
+- Subagents deny `edit` of `.opencode/agents/*` files and `opencode.json*` configs — the matrix cannot be weakened by self-modification.
 
 ### 5.4. Security gate
 
@@ -4295,6 +4400,25 @@ Mechanics:
 Events in `compaction.log`: `context_guard_compact_requested` (session, tokens, context_limit, fill_pct, threshold_pct, auto), `context_guard_compact_failed` (same fields + error), `context_guard_skipped` (reason).
 
 Limitation: compaction takes effect at the subagent's turn boundary; the summary does not restore REPLY CONTRACT and structured_output from memory — after compaction the subagent follows its role system prompt and the task brief, which are preserved.
+
+### 5.24. Shell policy: role allowlists and reviewer set management
+
+The matrix shell restrictions are enforced by `permissions` rules (V2: last-match-wins; the scanner parses compound commands and checks every subcommand and `cd` target; with deny rules present, unparseable commands such as `eval` fail with an error).
+
+Per-role rules:
+
+- `team-lead`: deny `shell *`; allow `git *`, `cd *`, `opencode models *`, `rm -rf team-workspace/*` (cleanup after acceptance); on top of the allows — deny `git push --force *`, `git push --force-with-lease *`, `git push -f *`, `git reset --hard *`, `git clean *`.
+- `code-reviewer`: deny `shell *`; default pytest-stack allowlist: `cd *`, `pytest *`, `python -m pytest *`, `python3 -m pytest *`. The set is refined for the project stack.
+
+Reviewer allowlist management ("default + refinement"):
+
+1. The default is installed by deploy.sh and covers only Python/pytest (the greenfield default stack).
+2. At the planning gate, once the stack and build/test commands are fixed in the contracts, the team-lead appends exact allow rules to the frontmatter of `.opencode/agents/code-reviewer.md` after the deny `shell *`. Config applies live, no restart needed.
+3. The applied set is recorded in `state.json → settings.shell_policy` (`reviewer_allow`, `applied_at`, `source`); this is the canonical record for audit and `/team-resume` (frontmatter verification and restoration on mismatch).
+4. The allowlist is extended only with build/test commands from the contracts. Arbitrary-code runners (`make`, `npm run …`) are acceptable only as exact contract commands; their execution remains trusted.
+5. If a reviewer command is blocked by the matrix, the reviewer returns `NEED_INPUT`; the team-lead refines the set. Bypassing the denial (including via alternative commands) is forbidden.
+
+Residual limits: permissions are not a sandbox; an allowed runner executes arbitrary project code (conftest, npm scripts), so "no file modification via shell" for the reviewer additionally remains a prompt rule. File-based permissions do not protect against a deliberately hostile team-lead (a trusted role); matrix self-modification by subagents is blocked by the `edit` deny on `.opencode/agents/*` and configs.
 
 <!-- ===== end of agent-04.md ===== --><!-- ===== agent-05.md ===== -->
 
@@ -5490,7 +5614,7 @@ Steps:
    - Tier B — mid: `tester`, `analyst`, `code-reviewer`, `security`; recommendation — the top of the available models, a light one acceptable; structured text, autotests; review and vulnerability findings against acceptance criteria.
    - Tier C — small: `scout`, `researcher`, `integrator`, `devops`; recommendation — a light (small/fast) one of the available models; search, summarization, git/CI mechanics, the most frequent calls.
    - **Individually** — one question per each of the 12 roles with a hint: the role's tier default and its profile.
-6. Write `model:` into each `.opencode/agent/<role>.md` frontmatter.
+6. Write `model:` into each `.opencode/agents/<role>.md` frontmatter.
 7. Ask about progress mode (heartbeat):
    - on, recommended;
    - off.
@@ -5643,14 +5767,14 @@ The charter is split into two tiers so that orchestration details are not inject
 2. Role composition (team-lead primary + 11 subagents).
 3. Interaction-rule invariants: customer ↔ team-lead only; `question`/`task` belong to the team-lead; no direct subagent calls; the security gate.
 4. Tool-matrix principle (least privilege; the frontmatter `permissions` list is the single source of truth).
-5. Pointers to orchestration sections (§5–8, §10, §12, §15.1, §15.4–15.6, §16) → `.opencode/agent/team-lead.md` or role-specific agent files.
+5. Pointers to orchestration sections (§5–8, §10, §12, §15.1, §15.4–15.6, §16) → `.opencode/agents/team-lead.md` or role-specific agent files.
 6. Artifact rules §9 in full: markdown; `-v<N>`; header template; `Related to`/`Depends on`/`Evidence`; two-file contract `T<N>.md` + `T<N>.json`.
 7. §11 (invariant part): two-file contract, mandatory twin fields, `NEED_INPUT` on a missing/invalid twin, verbatim quoting of acceptance criteria.
 8. §13 Handoff rule in full.
 9. §14 (common constraints): languages, security (secrets/external services), external information and MCP priorities, token accounting; pointer to orchestration constraints.
 10. §15.3 structured_output block in full; §15.2 (briefly): DONE/QUESTION/NEED_INPUT/FAIL status semantics.
 
-**Tier 2 — `.opencode/agent/team-lead.md`, section "Charter: orchestration part".** Binding for the team-lead; not injected into subagents:
+**Tier 2 — `.opencode/agents/team-lead.md`, section "Charter: orchestration part".** Binding for the team-lead; not injected into subagents:
 
 1. Request types and pipelines, custom-flow (§5, §15.6).
 2. Pipeline steps and phase quality gates (§6); step checkpoints and session compaction (§6.1).
@@ -5662,9 +5786,9 @@ The charter is split into two tiers so that orchestration details are not inject
 8. Orchestration global constraints: iteration limits, parallelism ≤3, learnings, cleanup, git policy, heartbeat, subagent failure protocol, conflict resolution priority (§14).
 9. Task brief format (§15.1), subagent reply format (§15.2), launch notifications (§15.4), testing completeness (§15.5).
 
-**Subagent files** (`.opencode/agent/<role>.md`) must remain self-sufficient for their role part: the ROLE/MISSION/INPUTS/OUTPUTS/CONSTRAINTS/REPLY CONTRACT skeleton, Appendix A role prompt blocks, role-specific structured_output fields, the executable feedback format (developers), the traceability matrix columns (tester).
+**Subagent files** (`.opencode/agents/<role>.md`) must remain self-sufficient for their role part: the ROLE/MISSION/INPUTS/OUTPUTS/CONSTRAINTS/REPLY CONTRACT skeleton, Appendix A role prompt blocks, role-specific structured_output fields, the executable feedback format (developers), the traceability matrix columns (tester).
 
-The no-weakening rule applies to both tiers: an agent file may narrow the slim charter and team-lead rules but never weaken them. When the orchestration part of the charter changes, update `RU|EN/AGENTS.md`, the "Charter: orchestration part" section of `RU|EN/.opencode/agent/team-lead.md`, and `deploy.sh` (rebuild via `build-deploy.sh`) in sync.
+The no-weakening rule applies to both tiers: an agent file may narrow the slim charter and team-lead rules but never weaken them. When the orchestration part of the charter changes, update `RU|EN/AGENTS.md`, the "Charter: orchestration part" section of `RU|EN/.opencode/agents/team-lead.md`, and `deploy.sh` (rebuild via `build-deploy.sh`) in sync.
 
 ## 12. Replication Procedure for a New Project
 
@@ -5852,6 +5976,10 @@ Then:
 74. A subagent context check runs at most once per `settings.context_guard.min_interval_min` minutes; default 3.
 75. Subagent compaction triggers at context fill ≥ `settings.context_guard.threshold_pct` (default 60%); after it the subagent's loop continues by itself from the summary.
 76. Guard events (`context_guard_compact_requested`, `context_guard_compact_failed`, `context_guard_skipped`) are written to `compaction.log` by the plugin only; agents never edit the log.
+77. The `team-lead` and `code-reviewer` shell restrictions are enforced by `permissions` deny/allow rules: both deny `shell *`; the lead allows git/service commands and denies destructive git; the reviewer has a tests/build allowlist.
+78. The default reviewer allowlist covers the pytest stack; at the planning gate the team-lead refines it for the project stack and records `settings.shell_policy`.
+79. Every subagent denies `edit` of `.opencode/agents/*`, `opencode.json*`, and `.opencode/opencode.json*`; the team-lead keeps edit of these files.
+80. A reviewer command blocked by the matrix leads to `NEED_INPUT` and allowlist refinement by the team-lead, never to a bypass.
 ## Appendix A. Mandatory Role Skeleton and Prompt Blocks
 
 Appendix A is required content for AGENTS.md and agent files/skills. Blocks may be narrowed, but not weakened or removed.
@@ -6220,13 +6348,13 @@ Use empty arrays where there are no items.
 
 ---
 
-End of agent-team-spec v2.10-hybrid.
+End of agent-team-spec v2.11-hybrid.
 <!-- ===== end of agent-09.md ===== -->
 DEPLOY_EOF_agent-team-spec.md
 
 write_file "$DST/readme.txt" <<'DEPLOY_EOF_readme.txt'
 VIRTUAL SOFTWARE DEVELOPMENT TEAM
-Multi-agent SDLC system for opencode, based on agent-team-spec.md (v2.10-hybrid)
+Multi-agent SDLC system for opencode, based on agent-team-spec.md (v2.11-hybrid)
 
 ================================================================================
 WHAT THIS IS
@@ -6253,6 +6381,10 @@ Key mechanisms:
     DB queries go through the security auditor;
   - least-privilege tool matrix — each agent can use only its role's tools;
     only the team-lead talks to the customer;
+  - shell restrictions enforced by permissions — the lead and reviewer deny
+    shell * with narrow allowlists; the reviewer set is refined for the
+    project stack at the planning gate and recorded in settings.shell_policy;
+    subagents deny edit of agent files and configs (matrix protection);
   - MCP-first external research — context7/fetch/ddg-search when available,
     webfetch as a fallback, and cited sources;
   - handoff by artifact — all exchanges go through versioned markdown
@@ -6268,7 +6400,7 @@ Layout:
   opencode.json            opencode configuration (default agent: team-lead)
   AGENTS.md                team charter (loaded as instructions)
   agent-team-spec.md       full technical specification
-  .opencode/agent/         12 agent files (team-lead is primary, rest are subagents)
+  .opencode/agents/         12 agent files (team-lead is primary, rest are subagents)
   .opencode/command/       /team-setup, /team-status, /team-resume, /team-tokens-used
   .opencode/plugins/       team-tokens plugin (maintains tokens.log) and
                            team-compact plugin (step checkpoints, session compaction)

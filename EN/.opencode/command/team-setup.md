@@ -27,14 +27,14 @@ Agent: team-lead only. Arguments: $ARGUMENTS (project slug, or `--settings` for 
    **Individually** — one question per role for all 12 roles via `question`: team-lead, analyst, architect, scout, researcher, backend-dev, frontend-dev, code-reviewer, security, tester, integrator, devops. Question: "Model for role `<role>`" with a hint — the tier recommendation for that role from the table above and its profile.
 
    Propose only models from the available list (`opencode models`; fallback — known provider list); concrete model names are not hard-coded in this command and are never invented — the recommendation is always picked from the actual list.
-6. Write `model: <provider/model>` into the frontmatter of each `.opencode/agent/<role>.md` and into `team-workspace/<slug>/models.json` (canonical source).
+6. Write `model: <provider/model>` into the frontmatter of each `.opencode/agents/<role>.md` and into `team-workspace/<slug>/models.json` (canonical source).
 7. Ask about progress mode (heartbeat): on (recommended) / off.
 8. Ask about subagent launch mode: `auto` (recommended) / `confirm` / `custom-flow`.
 9. Ask about token accounting: on (recommended) / off.
 10. Ask about step-checkpoint compaction (`compact_policy`): `plugin` (recommended — the team-compact plugin compacts the session automatically after every pipeline step) / `prompt` (the team-lead publishes a `[COMPACT]` line and the customer compacts manually with ctrl+x c).
 11. Ask about auto-continuation after compaction (`after_compaction_auto`): on (recommended — the pipeline continues by itself after each step compaction; the team-lead re-reads state.json first) / off (the team-lead waits for the customer after each compaction). Ask only when `compact_policy` is `plugin`; with `prompt` write `false` (manual compaction never auto-continues).
 12. Ask about subagent context control (`context_guard`): on (recommended — the team-compact plugin checks subagent context fill between steps, at most once per 3 minutes, and compacts the subagent with auto-continuation at 60% fill) / off. When on, clarify the threshold and interval; defaults are `threshold_pct: 60`, `min_interval_min: 3`.
-13. Create `team-workspace/<slug>/` with directories 00-requirements … 08-delivery and `tmp/`, `state.json` (schema — the charter orchestration part in `.opencode/agent/team-lead.md`, state.json section; settings filled from steps 7–12), and `models.json`.
+13. Create `team-workspace/<slug>/` with directories 00-requirements … 08-delivery and `tmp/`, `state.json` (schema — the charter orchestration part in `.opencode/agents/team-lead.md`, state.json section; settings filled from steps 7–12), and `models.json`.
 14. `git init` + initial commit if there is no repository.
 15. Report to the customer: heartbeat mode; launch mode; token accounting; compaction policy; auto-continuation; subagent context control; reminder to restart opencode to apply models.
 16. Hand over the ToR.

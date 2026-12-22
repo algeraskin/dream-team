@@ -6,6 +6,9 @@ permissions:
   - { action: subagent, resource: "*", effect: deny }
   - { action: question, resource: "*", effect: deny }
   - { action: team_checkpoint, resource: "*", effect: deny }
+  - { action: edit, resource: ".opencode/agents/*", effect: deny }
+  - { action: edit, resource: "opencode.json*", effect: deny }
+  - { action: edit, resource: ".opencode/opencode.json*", effect: deny }
 ---
 
 ROLE: architect

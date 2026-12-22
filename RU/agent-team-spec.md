@@ -2,12 +2,22 @@
 # ТЗ: Virtual Software Development Team
 ## Мультиагентная система для opencode
 
-**Версия:** 2.10-hybrid  
-**Дата:** 2026-11-05  
+**Версия:** 2.11-hybrid  
+**Дата:** 2026-12-22  
 **Статус:** финальная  
 **Основа:** v2.4 + усиления процессного управления + заимствования из GLM v2.5  
 
 Это единая техническая спецификация агентной системы «виртуальной команды разработки». Файл самодостаточен: на его основе можно с нуля создать аналогичную команду в любом проекте opencode.
+
+## Список изменений v2.11-hybrid
+
+Исполняемые shell-ограничения матрицы (shell policy):
+
+1. §2.1: shell-ограничения `team-lead` (git/сервисные команды) и `code-reviewer` (тесты/сборка) переведены из текстовых правил в deny/allow-правила `permissions`; у тимлида явные deny деструктивных git-команд (force-push, `reset --hard`, `clean`).
+2. Новый §5.24: управление shell-allowlist ревьюера — безопасный pytest-дефолт, уточнение тимлидом под стек на шлюзе планирования, фиксация в `state.json → settings.shell_policy`, сверка в `/team-resume`.
+3. Все субагенты запрещают `edit` файлов `.opencode/agents/*` и конфигов `opencode.json*` — защита матрицы от самомодификации.
+4. Новые критерии приёмки 77–80 (§13).
+5. Каталог агентов переименован: `.opencode/agent/` → `.opencode/agents/` — требование OpenCode 2.6.x (единственное число больше не обнаруживается); deploy.sh предупреждает о legacy-каталоге в целевом проекте.
 
 ## Список изменений v2.10-hybrid
 
@@ -163,17 +173,17 @@ JSON-двойник контракта с `"security_sensitive": true` план�
 
 ## 2.1. Матрица инструментов (наименьшие привилегии)
 
-Список `permissions` во фронтматтере каждого файла `.opencode/agent/<role>.md` — единственный источник истины. Не дублируйте его в `opencode.json`. Файл с `permissions` читается OpenCode как V2; правила агента дописываются после встроенной базовой политики V2 (по умолчанию всё разрешено, чтение `.env` — с запросом), и выигрывает последнее совпавшее правило, поэтому матрица выражается deny-правилами поверх базовой политики.
+Список `permissions` во фронтматтере каждого файла `.opencode/agents/<role>.md` — единственный источник истины. Не дублируйте его в `opencode.json`. Файл с `permissions` читается OpenCode как V2; правила агента дописываются после встроенной базовой политики V2 (по умолчанию всё разрешено, чтение `.env` — с запросом), и выигрывает последнее совпавшее правило, поэтому матрица выражается deny-правилами поверх базовой политики.
 
 | Агент | Разрешено (базовая политика V2; deny только где указано) | Запрещено (deny во `permissions`) |
 |---|---|---|
-| `team-lead` | `subagent`, `question`, `read`, `grep`, `glob`, `write`/`edit`, `shell` для git- и сервисных команд, `team_checkpoint` | `webfetch`, MCP `context7_*`/`fetch_*`/`ddg-search_*` |
+| `team-lead` | `subagent`, `question`, `read`, `grep`, `glob`, `write`/`edit`, `shell` allowlist (git, сервисные команды, очистка `team-workspace`), `team_checkpoint` | `webfetch`, MCP `context7_*`/`fetch_*`/`ddg-search_*`, `shell *` вне allowlist, деструктивный git (force-push, `reset --hard`, `clean`) |
 | `analyst` | `read`, `glob`, `grep`, `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint`, `webfetch`, внешние MCP-инструменты |
 | `architect` | `read`, `glob`, `grep`, `write`/`edit`, MCP `context7_*`/`fetch_*`/`ddg-search_*`, `webfetch` (fallback) | `shell`, `subagent`, `question`, `team_checkpoint` |
 | `scout` | `read`, `glob`, `grep`, `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint`, `webfetch`, внешние MCP-инструменты |
 | `researcher` | `read`, `glob`, `grep`, MCP `context7_*`/`fetch_*`/`ddg-search_*`, `webfetch` (fallback), `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint` |
 | `backend-dev`, `frontend-dev` | `shell`, `read`, `write`/`edit`, `glob`, `grep`, MCP `context7_*`/`fetch_*`/`ddg-search_*`, `webfetch` (fallback) | `subagent`, `question`, `team_checkpoint` |
-| `code-reviewer` | `read`, `glob`, `grep`, `write`/`edit`, `shell` только для тестов/сборки | `subagent`, `question`, `team_checkpoint`, `webfetch`, внешние MCP-инструменты |
+| `code-reviewer` | `read`, `glob`, `grep`, `write`/`edit`, `shell` allowlist тестов/сборки (дефолт pytest, уточняется под стек) | `subagent`, `question`, `team_checkpoint`, `webfetch`, внешние MCP-инструменты, `shell *` вне allowlist |
 | `security` | `read`, `glob`, `grep`, `write`/`edit` | `shell`, `subagent`, `question`, `team_checkpoint`, `webfetch`, внешние MCP-инструменты |
 | `tester` | `shell`, `read`, `write`/`edit`, `glob`, `grep` | `subagent`, `question`, `team_checkpoint`, `webfetch`, внешние MCP-инструменты |
 | `integrator` | `shell`, `read`, `write`/`edit`, `glob`, `grep` | `subagent`, `question`, `team_checkpoint`, `webfetch`, внешние MCP-инструменты |
@@ -184,12 +194,13 @@ JSON-двойник контракта с `"security_sensitive": true` план�
 1. В V2 действия `edit` покрывает запись файлов целиком (инструменты `write`, `edit`, `patch` используют одно правило с ресурсом-путём), поэтому отдельного правила для `write` не требуется.
 2. Запрет на перезапись артефактов других ролей и предыдущих версий `-v<N>` обеспечивается правилами устава, а не набором инструментов.
 3. `question` принадлежит только `team-lead`. `team_checkpoint` (инструмент контрольных точек шага, предоставляемый плагином team-compact) также принадлежит только `team-lead`. Все субагенты запрещают (deny) `question`, `team_checkpoint` и `subagent` во `permissions` — вложенное делегирование запрещено. Страховка на уровне рантайма: `opencode.json` фиксирует `experimental.subagent_depth: 1` (дефолт V2 — 2).
-4. `shell` ограничен по роли:
-   - `code-reviewer`: только тесты/сборка; модификация файлов через shell запрещена;
-   - `team-lead`: только git- и сервисные команды.
+4. `shell` ограничен по роли на уровне `permissions` (deny `shell *` + узкие allow-правила; сканер проверяет каждую субкоманду составных команд, неразбираемые команды при наличии deny блокируются с ошибкой):
+   - `code-reviewer`: только тесты/сборка; дефолтный allow-набор — pytest-стек, уточняется тимлидом под стек проекта на шлюзе планирования (§5.24); модификация файлов через shell запрещена;
+   - `team-lead`: только git- и сервисные команды плюс очистка `team-workspace`; деструктивные git-команды (force-push, `reset --hard`, `clean`) запрещены явными deny-правилами.
 5. MCP-инструменты именуются `<server>_<tool>` (wildcard по действию: `context7_*`, `fetch_*`, `ddg-search_*`) и входят в матрицу наименьших привилегий. Роли без внешнего доступа должны запрещать `context7_*`, `fetch_*` и `ddg-search_*` в `permissions`; глобально настроенный MCP-сервер не должен протекать в них.
 6. `webfetch` — fallback для ролей, которым разрешён `fetch`. Использовать его только когда предпочтительный MCP-инструмент недоступен; никогда не предпочитать его доступному MCP-инструменту. Внешний сетевой доступ для исследования запрещено выполнять через `shell`/`curl`/`wget`.
 7. Доступность инструментов проверяется агентом во время выполнения. Не хранить доступность MCP в `state.json` и не проверять MCP-серверы в `/team-setup`.
+8. Все субагенты дополнительно запрещают `edit` для `.opencode/agents/*`, `opencode.json*` и `.opencode/opencode.json*` — защита матрицы от самомодификации. Тимлиду edit этих файлов разрешён (онбординг и shell-политика).
 
 ---
 
@@ -455,6 +466,11 @@ Evidence: <commands, test results, when applicable>
       "enabled": true,
       "threshold_pct": 60,
       "min_interval_min": 3
+    },
+    "shell_policy": {
+      "reviewer_allow": ["pytest *", "python -m pytest *", "python3 -m pytest *"],
+      "applied_at": "",
+      "source": "planning-gate"
     }
   },
   "iterations": {
@@ -581,6 +597,7 @@ Evidence: <commands, test results, when applicable>
 25. `settings.after_compaction_auto` задаётся в `/team-setup`. При `true` (по умолчанию) компакция контрольной точки шага добавляет synthetic-ход «продолжить», и конвейер идёт сам; тимлид сначала перечитывает `state.json`. При `false` тимлид ждёт заказчика. Имеет смысл только при `compact_policy: plugin`; при `prompt` записывается `false` (ручная компакция не продолжает автоматически).
 26. `tasks[].contract` — путь к нарративному контракту `03-plan/contracts/T<N>.md`; `tasks[].contract_twin` — путь к отдельному JSON-двойнику `03-plan/contracts/T<N>.json`.
 27. `settings.context_guard` задаётся в `/team-setup`. `{"enabled": true, "threshold_pct": 60, "min_interval_min": 3}` по умолчанию. Отсутствие поля означает значения по умолчанию; `enabled: false` отключает контроль контекста субагентов (§5.23).
+28. `settings.shell_policy` фиксирует применённый shell-allowlist ревьюера: `reviewer_allow` (паттерны команд), `applied_at`, `source`. Заполняется тимлидом на шлюзе планирования (§5.24); отсутствие поля означает дефолтный pytest-набор из фронтматтера. `/team-resume` сверяет фронтматтер ревьюера с этой записью и восстанавливает набор при расхождении.
 
 ---
 
@@ -729,6 +746,8 @@ Evidence: <commands, test results, when applicable>
 - MCP-инструменты (`context7_*`, `fetch_*`, `ddg-search_*`) запрещаются явно в том же списке. Роль без внешнего доступа задаёт для них deny-правило.
 - `webfetch` разрешён только там, где разрешён `fetch`, и только как fallback.
 - Доступность инструментов проверяется во время выполнения; доступность MCP не сохраняется в `state.json`.
+- Shell-ограничения `team-lead` и `code-reviewer` исполняются deny/allow-правилами `shell` во фронтматтере, а не только текстом промпта (§5.24).
+- Субагенты запрещают `edit` файлов `.opencode/agents/*` и конфигов `opencode.json*` — матрицу нельзя ослабить самомодификацией.
 
 ### 5.4. Шлюз безопасности
 
@@ -957,6 +976,25 @@ security → code-reviewer → tester → architect → unresolvable → custome
 События в `compaction.log`: `context_guard_compact_requested` (session, tokens, context_limit, fill_pct, threshold_pct, auto), `context_guard_compact_failed` (те же поля + error), `context_guard_skipped` (reason).
 
 Ограничения: компакция применяется на границе хода субагента; сводка не восстанавливает REPLY CONTRACT и structured_output по памяти — субагент после компакции руководствуется системным промптом своей роли и брифом задачи, которые сохраняются.
+
+### 5.24. Shell-политика: allowlist ролей и управление набором ревьюера
+
+Shell-ограничения матрицы исполняются правилами `permissions` (V2: last-match-wins; сканер разбирает составные команды и проверяет каждую субкоманду и цель `cd`; при наличии deny-правил неразбираемые команды, например `eval`, блокируются с ошибкой).
+
+Правила по ролям:
+
+- `team-lead`: deny `shell *`; allow `git *`, `cd *`, `opencode models *`, `rm -rf team-workspace/*` (очистка после акцепта); поверх allow — deny `git push --force *`, `git push --force-with-lease *`, `git push -f *`, `git reset --hard *`, `git clean *`.
+- `code-reviewer`: deny `shell *`; дефолтный allow-набор pytest-стека: `cd *`, `pytest *`, `python -m pytest *`, `python3 -m pytest *`. Набор уточняется под стек проекта.
+
+Управление allow-набором ревьюера («дефолт + уточнение»):
+
+1. Дефолт ставится deploy.sh и покрывает только Python/pytest (стек по умолчанию для greenfield).
+2. На шлюзе планирования, когда стек и команды сборки/тестов зафиксированы в контрактах, тимлид дописывает точные allow-правила во фронтматтер `.opencode/agents/code-reviewer.md` после deny `shell *`. Конфиг применяется на лету, перезапуск не нужен.
+3. Применённый набор фиксируется в `state.json → settings.shell_policy` (`reviewer_allow`, `applied_at`, `source`); это каноническая запись для аудита и `/team-resume` (сверка и восстановление фронтматтера при расхождении).
+4. Allow-набор расширяется только командами сборки/тестов из контрактов. Раннеры произвольного кода (`make`, `npm run …`) допустимы лишь как точные контрактные команды; их исполнение остаётся доверенным.
+5. Если команда ревьюера заблокирована матрицей, ревьюер возвращает `NEED_INPUT`; тимлид уточняет набор. Обход запрета (в т.ч. альтернативными командами) запрещён.
+
+Остаточные ограничения: permissions — не песочница; разрешённый раннер исполняет произвольный код проекта (conftest, npm-скрипты), поэтому «не изменять файлы через shell» для ревьюера дополнительно остаётся правилом промпта. File-based permissions не защищают от намеренно враждебного тимлида (trusted-роль); защита матрицы от самомодификации субагентов обеспечивается deny `edit` на `.opencode/agents/*` и конфиги.
 
 <!-- ===== end of agent-04.md ===== --><!-- ===== agent-05.md ===== -->
 
@@ -2151,7 +2189,7 @@ Skills:
    - Tier B — средний: `tester`, `analyst`, `code-reviewer`, `security`; рекомендация — старшая из доступных, допустима лёгкая; структурированный текст, автотесты, ревью и уязвимости по критериям приёмки.
    - Tier C — small: `scout`, `researcher`, `integrator`, `devops`; рекомендация — лёгкая (small/fast) из доступных; поиск, суммаризация, git/CI-механика, самые частые вызовы.
    - **Индивидуально** — по одному вопросу на каждую из 12 ролей с подсказкой: дефолт по тиру роли и его профиль.
-6. Записать `model:` в frontmatter каждого `.opencode/agent/<role>.md`.
+6. Записать `model:` в frontmatter каждого `.opencode/agents/<role>.md`.
 7. Спросить про режим прогресса (heartbeat):
    - on, рекомендуется;
    - off.
@@ -2304,14 +2342,14 @@ Skills:
 2. Состав ролей (team-lead primary + 11 субагентов).
 3. Правила взаимодействия (инварианты): заказчик ↔ только team-lead; `question`/`task` принадлежат team-lead; никаких прямых вызовов субагентов; шлюз безопасности.
 4. Принцип матрицы инструментов (least privilege; список `permissions` во фронтматтере — единственный источник истины).
-5. Указатели на оркестрационные секции (§5–8, §10, §12, §15.1, §15.4–15.6, §16) → `.opencode/agent/team-lead.md` или профильные файлы агентов.
+5. Указатели на оркестрационные секции (§5–8, §10, §12, §15.1, §15.4–15.6, §16) → `.opencode/agents/team-lead.md` или профильные файлы агентов.
 6. Правила артефактов §9 целиком: markdown; `-v<N>`; шаблон шапки; `Related to`/`Depends on`/`Evidence`; двухфайловый контракт `T<N>.md` + `T<N>.json`.
 7. §11 (инвариантная часть): двухфайловый контракт, обязательные поля двойника, `NEED_INPUT` при отсутствующем/невалидном двойнике, дословное цитирование критериев приёмки.
 8. §13 Правило передачи (handoff) целиком.
 9. §14 (общие ограничения): языки, безопасность (секреты/внешние сервисы), внешняя информация и MCP-приоритеты, учёт токенов; указатель на оркестрационные ограничения.
 10. §15.3 Блок structured_output целиком; §15.2 (кратко): статусная семантика DONE/QUESTION/NEED_INPUT/FAIL.
 
-**Уровень 2 — `.opencode/agent/team-lead.md`, раздел «Чартер: оркестрационная часть».** Обязателен для team-lead; субагентам не инжектируется:
+**Уровень 2 — `.opencode/agents/team-lead.md`, раздел «Чартер: оркестрационная часть».** Обязателен для team-lead; субагентам не инжектируется:
 
 1. Типы запросов и пайплайны, custom-flow (§5, §15.6).
 2. Шаги пайплайна и шлюзы качества фаз (§6); контрольные точки шага и компакция сессии (§6.1).
@@ -2323,9 +2361,9 @@ Skills:
 8. Оркестрационные глобальные ограничения: лимиты итераций, параллелизм ≤3, learnings, очистка, git-политика, heartbeat, протокол сбоя субагента, приоритет разрешения конфликтов (§14).
 9. Формат брифа задачи (§15.1), формат ответа субагента (§15.2), уведомления о запусках (§15.4), полнота тестирования (§15.5).
 
-**Файлы субагентов** (`.opencode/agent/<роль>.md`) обязаны оставаться самодостаточными по ролевой части: скелет ROLE/MISSION/INPUTS/OUTPUTS/CONSTRAINTS/REPLY CONTRACT, ролевые промпт-блоки Приложения A, ролевые поля structured_output, формат executable feedback (разработчики), колонки матрицы трассируемости (tester).
+**Файлы субагентов** (`.opencode/agents/<роль>.md`) обязаны оставаться самодостаточными по ролевой части: скелет ROLE/MISSION/INPUTS/OUTPUTS/CONSTRAINTS/REPLY CONTRACT, ролевые промпт-блоки Приложения A, ролевые поля structured_output, формат executable feedback (разработчики), колонки матрицы трассируемости (tester).
 
-Запрет на ослабление действует на оба уровня: файл агента может сужать правила slim-чартера и team-lead-файла, но не ослаблять их. При изменении оркестрационной части чартера синхронно обновляются `RU|EN/AGENTS.md`, раздел «Чартер: оркестрационная часть» в `RU|EN/.opencode/agent/team-lead.md` и `deploy.sh` (пересборка `build-deploy.sh`).
+Запрет на ослабление действует на оба уровня: файл агента может сужать правила slim-чартера и team-lead-файла, но не ослаблять их. При изменении оркестрационной части чартера синхронно обновляются `RU|EN/AGENTS.md`, раздел «Чартер: оркестрационная часть» в `RU|EN/.opencode/agents/team-lead.md` и `deploy.sh` (пересборка `build-deploy.sh`).
 
 ## 12. Процедура тиражирования для нового проекта
 
@@ -2513,6 +2551,10 @@ deploy.sh /path/to/project
 74. Проверка контекста субагента выполняется не чаще одного раза в `settings.context_guard.min_interval_min` минут; по умолчанию 3.
 75. Компакция субагента запускается при заполнении контекста ≥ `settings.context_guard.threshold_pct` (по умолчанию 60%); после неё цикл субагента продолжается сам со сводки.
 76. События guard'а (`context_guard_compact_requested`, `context_guard_compact_failed`, `context_guard_skipped`) записываются в `compaction.log` только плагином; агенты лог не редактируют.
+77. Shell-ограничения `team-lead` и `code-reviewer` исполняются deny/allow-правилами `permissions`: у обоих deny `shell *`, у тимлида allow git/сервисных команд и deny деструктивного git, у ревьюера — allow-набор тестов/сборки.
+78. Дефолтный allow-набор ревьюера покрывает pytest-стек; на шлюзе планирования тимлид уточняет его под стек проекта и записывает `settings.shell_policy`.
+79. Все субагенты запрещают `edit` файлов `.opencode/agents/*`, `opencode.json*` и `.opencode/opencode.json*`; тимлиду edit этих файлов разрешён.
+80. Заблокированная матрицей команда ревьюера приводит к `NEED_INPUT` и уточнению allow-набора тимлидом, а не к обходу запрета.
 ## Приложение A. Обязательный скелет роли и блоки промптов
 
 Приложение A — обязательное содержимое для AGENTS.md и файлов агентов/skills. Блоки могут сужаться, но не ослабляться и не удаляться.
@@ -2881,5 +2923,5 @@ Use empty arrays where there are no items.
 
 ---
 
-Конец agent-team-spec v2.10-hybrid.
+Конец agent-team-spec v2.11-hybrid.
 <!-- ===== end of agent-09.md ===== -->

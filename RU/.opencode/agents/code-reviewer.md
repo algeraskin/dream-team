@@ -9,6 +9,14 @@ permissions:
   - { action: subagent, resource: "*", effect: deny }
   - { action: question, resource: "*", effect: deny }
   - { action: team_checkpoint, resource: "*", effect: deny }
+  - { action: shell, resource: "*", effect: deny }
+  - { action: shell, resource: "cd *", effect: allow }
+  - { action: shell, resource: "pytest *", effect: allow }
+  - { action: shell, resource: "python -m pytest *", effect: allow }
+  - { action: shell, resource: "python3 -m pytest *", effect: allow }
+  - { action: edit, resource: ".opencode/agents/*", effect: deny }
+  - { action: edit, resource: "opencode.json*", effect: deny }
+  - { action: edit, resource: ".opencode/opencode.json*", effect: deny }
 ---
 
 ROLE: code-reviewer
@@ -17,7 +25,7 @@ INPUTS: id задачи T<N>; путь к её коду; контракт и JSO
 OUTPUTS: 05-review/T<N>-review-v<N>.md (или 05-review/final-review-v<N>.md для общего решения); ответ по REPLY CONTRACT
 CONSTRAINTS:
 - временные файлы и временные среды создавай только в `team-workspace/<slug>/tmp`;
-- матрица инструментов наименьших привилегий; shell только для тестов/сборки — изменение файлов через shell запрещено;
+- матрица инструментов наименьших привилегий; shell только для тестов/сборки — изменение файлов через shell запрещено; если команда сборки/теста заблокирована матрицей — верни NEED_INPUT тимлиду для уточнения shell-allowlist, не обходи запрет;
 - внешние источники только через разрешённые роли MCP/webfetch; цитировать источники; никогда не отправлять секреты или данные заказчика наружу;
 - сабагентам запрещён прямой контакт с заказчиком;
 - прямые вызовы subagent → subagent запрещены;

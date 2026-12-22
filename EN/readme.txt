@@ -1,5 +1,5 @@
 VIRTUAL SOFTWARE DEVELOPMENT TEAM
-Multi-agent SDLC system for opencode, based on agent-team-spec.md (v2.10-hybrid)
+Multi-agent SDLC system for opencode, based on agent-team-spec.md (v2.11-hybrid)
 
 ================================================================================
 WHAT THIS IS
@@ -26,6 +26,10 @@ Key mechanisms:
     DB queries go through the security auditor;
   - least-privilege tool matrix — each agent can use only its role's tools;
     only the team-lead talks to the customer;
+  - shell restrictions enforced by permissions — the lead and reviewer deny
+    shell * with narrow allowlists; the reviewer set is refined for the
+    project stack at the planning gate and recorded in settings.shell_policy;
+    subagents deny edit of agent files and configs (matrix protection);
   - MCP-first external research — context7/fetch/ddg-search when available,
     webfetch as a fallback, and cited sources;
   - handoff by artifact — all exchanges go through versioned markdown
@@ -41,7 +45,7 @@ Layout:
   opencode.json            opencode configuration (default agent: team-lead)
   AGENTS.md                team charter (loaded as instructions)
   agent-team-spec.md       full technical specification
-  .opencode/agent/         12 agent files (team-lead is primary, rest are subagents)
+  .opencode/agents/         12 agent files (team-lead is primary, rest are subagents)
   .opencode/command/       /team-setup, /team-status, /team-resume, /team-tokens-used
   .opencode/plugins/       team-tokens plugin (maintains tokens.log) and
                            team-compact plugin (step checkpoints, session compaction)

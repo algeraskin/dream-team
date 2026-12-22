@@ -9,6 +9,14 @@ permissions:
   - { action: subagent, resource: "*", effect: deny }
   - { action: question, resource: "*", effect: deny }
   - { action: team_checkpoint, resource: "*", effect: deny }
+  - { action: shell, resource: "*", effect: deny }
+  - { action: shell, resource: "cd *", effect: allow }
+  - { action: shell, resource: "pytest *", effect: allow }
+  - { action: shell, resource: "python -m pytest *", effect: allow }
+  - { action: shell, resource: "python3 -m pytest *", effect: allow }
+  - { action: edit, resource: ".opencode/agents/*", effect: deny }
+  - { action: edit, resource: "opencode.json*", effect: deny }
+  - { action: edit, resource: ".opencode/opencode.json*", effect: deny }
 ---
 
 ROLE: code-reviewer
@@ -17,7 +25,7 @@ INPUTS: task id T<N>; path to its code; contract and contract JSON twin; paths t
 OUTPUTS: 05-review/T<N>-review-v<N>.md (or 05-review/final-review-v<N>.md for the common solution); reply per REPLY CONTRACT
 CONSTRAINTS:
 - create temporary files and temporary environments only under `team-workspace/<slug>/tmp`;
-- least privilege tool matrix; shell for tests/builds only — file modification via shell is forbidden;
+- least privilege tool matrix; shell for tests/builds only — file modification via shell is forbidden; if a build/test command is blocked by the matrix, return NEED_INPUT to the team-lead to refine the shell allowlist, never bypass the denial;
 - external sources only through role-permitted MCP/webfetch tools; cite sources; never send secrets or customer data externally;
 - no direct customer contact for subagents;
 - no direct subagent-to-subagent calls;

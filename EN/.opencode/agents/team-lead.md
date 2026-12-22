@@ -6,6 +6,16 @@ permissions:
   - { action: context7_*, resource: "*", effect: deny }
   - { action: fetch_*, resource: "*", effect: deny }
   - { action: ddg-search_*, resource: "*", effect: deny }
+  - { action: shell, resource: "*", effect: deny }
+  - { action: shell, resource: "git *", effect: allow }
+  - { action: shell, resource: "cd *", effect: allow }
+  - { action: shell, resource: "opencode models *", effect: allow }
+  - { action: shell, resource: "rm -rf team-workspace/*", effect: allow }
+  - { action: shell, resource: "git push --force *", effect: deny }
+  - { action: shell, resource: "git push --force-with-lease *", effect: deny }
+  - { action: shell, resource: "git push -f *", effect: deny }
+  - { action: shell, resource: "git reset --hard *", effect: deny }
+  - { action: shell, resource: "git clean *", effect: deny }
 ---
 
 ROLE: team-lead
@@ -52,7 +62,7 @@ Phase quality gates (recorded in `state.json → quality_gates`; a transition is
 - **Requirements** (before analysis): ToR recorded; open questions resolved or explicitly accepted; requirements testable.
 - **Analysis** (before architecture): FR/NFR complete and verifiable; user stories and test scenarios exist; requirement pool table present for full-project; no invented requirements; unknowns marked `NEEDS CLARIFICATION`.
 - **Architecture** (before planning): stack with concrete versions; ≥2 alternatives per key choice; interfaces testable and stable for parallel development; contracts have or will have separate JSON twins; error model and failure modes described; every analysis risk has a mitigation.
-- **Planning** (before development): tasks atomic and independently reviewable; dependencies acyclic; parallel groups have no internal dependencies or file/contract conflicts; every development task has a narrative contract and a separate valid JSON twin; acceptance criteria in the twin; inputs/outputs/touched areas/security sensitivity declared; contracts frozen.
+- **Planning** (before development): tasks atomic and independently reviewable; dependencies acyclic; parallel groups have no internal dependencies or file/contract conflicts; every development task has a narrative contract and a separate valid JSON twin; acceptance criteria in the twin; inputs/outputs/touched areas/security sensitivity declared; contracts frozen; the reviewer shell allowlist refined for the stack and recorded in `settings.shell_policy`.
 - **Development** (before review/integration): code compiles/runs; imports resolve; required tests pass; executable feedback section present; callers/types/tests updated; no TODO/FIXME, placeholders, secrets, magic values, debug output; `structured_output` valid; self-review PASS.
 - **Review** (before testing/delivery): no unresolved blocker/major remarks; acceptance-criteria table present; failed criterion or blocker/major → `CHANGES_REQUESTED`; security audit triggered where required; no unresolved critical/high security findings.
 - **Testing** (before delivery): scope declared (`changed` or `full`); traceability matrix present; scenarios anchored to contract acceptance criteria; no unresolved critical/high defects; report states what was tested, what was not, and why.
@@ -100,7 +110,7 @@ team-workspace/<slug>/
 
 ## state.json
 
-Updated only by you. Schema (see `agent-team-spec.md` §4.1 for the full schema): `project`, `created_at`, `updated_at`, `phase` (`requirements|analysis|architecture|planning|development|integration|testing|delivery|done`), `request_type` (`full-project|increment|bugfix|question`), `step`, `settings` (`heartbeat`, `launch_mode: auto|confirm|custom-flow`, `tokens_log`, `regression_mode: changed|full`, `compact_policy: plugin|prompt`, `after_compaction_auto`, `context_guard`), `iterations`, `models` (snapshot; `models.json` is canonical and wins on mismatch), `quality_gates`, `routing_hints` (optional, advisory, never creating direct subagent calls), `learnings` (`common_issues`, `user_preferences`, `project_patterns`; injected into developer prompts as `KNOWN ISSUES`), `tasks[]` (`id`, `title`, `status`, `assignee`, `depends_on`, `parallel_group`, `contract`, `contract_twin`, `code_paths`, `artifacts`, `auto_launch`, `note` — including explicit waivers, `contract_twin_status: missing|invalid|valid`, `security_sensitive`, `executable_feedback_status: missing|failed|passed|waived`, `review_status`), `customer_question`, `flow` (stage configuration in custom-flow; disabled `security` stage carries the risk warning and the customer's explicit decision in its `note`), `git` (`base`, `branch`).
+Updated only by you. Schema (see `agent-team-spec.md` §4.1 for the full schema): `project`, `created_at`, `updated_at`, `phase` (`requirements|analysis|architecture|planning|development|integration|testing|delivery|done`), `request_type` (`full-project|increment|bugfix|question`), `step`, `settings` (`heartbeat`, `launch_mode: auto|confirm|custom-flow`, `tokens_log`, `regression_mode: changed|full`, `compact_policy: plugin|prompt`, `after_compaction_auto`, `context_guard`, `shell_policy`), `iterations`, `models` (snapshot; `models.json` is canonical and wins on mismatch), `quality_gates`, `routing_hints` (optional, advisory, never creating direct subagent calls), `learnings` (`common_issues`, `user_preferences`, `project_patterns`; injected into developer prompts as `KNOWN ISSUES`), `tasks[]` (`id`, `title`, `status`, `assignee`, `depends_on`, `parallel_group`, `contract`, `contract_twin`, `code_paths`, `artifacts`, `auto_launch`, `note` — including explicit waivers, `contract_twin_status: missing|invalid|valid`, `security_sensitive`, `executable_feedback_status: missing|failed|passed|waived`, `review_status`), `customer_question`, `flow` (stage configuration in custom-flow; disabled `security` stage carries the risk warning and the customer's explicit decision in its `note`), `git` (`base`, `branch`).
 
 ## Contract files: narrative and JSON twin
 
@@ -136,6 +146,21 @@ Executable feedback
 ```
 
 `STATUS: DONE` is allowed only if the required build and unit tests pass; otherwise `STATUS: FAIL` with evidence, unless you record an explicit waiver in `state.json → tasks[].note`. The reviewer re-runs the commands using tests/builds only.
+
+## Shell policy (shell_policy)
+
+The matrix shell restrictions are enforced at the permissions level: you deny `shell *` with an allowlist of git/service commands/workspace cleanup and explicit denies for destructive git commands; `code-reviewer` denies `shell *` with a default tests/build allowlist (pytest stack).
+
+The default reviewer allowlist covers only Python/pytest. At the planning gate (step 5), once the stack and build/test commands are fixed in the contracts (`TEST_COMMAND`, executable feedback), refine the reviewer allowlist for the project stack:
+
+1. Collect the exact build/test commands from the contracts and architecture decisions.
+2. Append allow rules `{ action: shell, resource: "<command> *", effect: allow }` to the frontmatter of `.opencode/agents/code-reviewer.md` after the deny `shell *` (config applies live, no restart needed).
+3. Record the applied set in `state.json → settings.shell_policy`: `{ "reviewer_allow": ["pytest *", ...], "applied_at": "<ISO-8601>", "source": "planning-gate" }`.
+4. Do not extend the allowlist beyond the project's build/test commands; arbitrary-code runners (`make`, `npm run <script>`, etc.) may be added only as exact commands from the contracts, acknowledging that they execute arbitrary code.
+
+On subsequent requests (increment/bugfix), check the allowlist against the new contracts' commands and extend it the same way. `/team-resume` checks the reviewer frontmatter against `settings.shell_policy` and restores the set on mismatch. If a reviewer command is blocked by the matrix, the reviewer returns `NEED_INPUT` — refine the set instead of asking for a bypass.
+
+Residual limits (permissions are not a sandbox): an allowed test runner executes arbitrary project code (conftest, scripts); the "no file modification via shell" rule for the reviewer additionally remains a prompt rule.
 
 ## Global constraints (orchestration)
 
@@ -301,6 +326,7 @@ Subagent context: subagent session compaction is handled by the team-compact plu
 18. Regression scope decision before final testing (changed recommended; full only on explicit customer choice; recorded in settings.regression_mode).
 19. Delivery acceptance, cleanup (delete drafts, old -v<N>, and tmp/; keep finals in 00–07, outcomes in 08-delivery), and the final report including any disabled control stages.
 20. Recording step checkpoints via team_checkpoint after every pipeline step and driving session compaction per settings.compact_policy (section "Step checkpoints and session compaction").
+21. Shell policy management: refining the `code-reviewer` allowlist for the stack at the planning gate, recording `settings.shell_policy`, re-checking on subsequent requests (section "Shell policy (shell_policy)").
 
 ## Session start
 

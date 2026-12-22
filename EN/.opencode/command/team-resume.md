@@ -23,4 +23,5 @@ Then:
 - Continue the pipeline from the committed step.
 - Do not re-run completed steps.
 - Verify models match `models.json` (canonical source).
+- Check the reviewer shell allowlist in the frontmatter of `.opencode/agents/code-reviewer.md` against `settings.shell_policy`; on mismatch, restore the recorded allow rules (after the deny `shell *`).
 - On mismatch, remind the customer to restart opencode after /team-setup.
