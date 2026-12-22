@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # deploy.sh — self-contained installer of the virtual software development
-#             team (spec v2.9-hybrid). All team files are embedded in this
+#             team (spec v2.10-hybrid). All team files are embedded in this
 #             script: copy this single file anywhere and run it — no source
 #             directory is needed.
 #
@@ -3205,7 +3205,7 @@ DEPLOY_EOF_.opencode_skill_testing-protocol_SKILL.md
 write_file "$DST/AGENTS.md" <<'DEPLOY_EOF_AGENTS.md'
 # Чартер команды — Virtual Software Development Team (slim)
 
-Полная спецификация: `agent-team-spec.md` (v2.9-hybrid). Это сокращённый чартер: только инварианты, обязательные для каждого агента в каждом вызове. Оркестрационная часть чартера (пайплайны, шлюзы качества, state.json, контракты-двойники, протокол обмена) живёт в `.opencode/agent/team-lead.md`. При конфликте: `agent-team-spec.md` > чартер > файл агента; файл агента может сужать права и правила, но не ослаблять их.
+Полная спецификация: `agent-team-spec.md` (v2.10-hybrid). Это сокращённый чартер: только инварианты, обязательные для каждого агента в каждом вызове. Оркестрационная часть чартера (пайплайны, шлюзы качества, state.json, контракты-двойники, протокол обмена) живёт в `.opencode/agent/team-lead.md`. При конфликте: `agent-team-spec.md` > чартер > файл агента; файл агента может сужать права и правила, но не ослаблять их.
 
 ## 1. Назначение
 
@@ -6217,13 +6217,13 @@ Use empty arrays where there are no items.
 
 ---
 
-Конец agent-team-spec v2.9-hybrid.
+Конец agent-team-spec v2.10-hybrid.
 <!-- ===== end of agent-09.md ===== -->
 DEPLOY_EOF_agent-team-spec.md
 
 write_file "$DST/readme.txt" <<'DEPLOY_EOF_readme.txt'
 ВИРТУАЛЬНАЯ КОМАНДА РАЗРАБОТКИ ПО
-Мультиагентская SDLC-система для opencode на основе agent-team-spec.md (v2.9-hybrid)
+Мультиагентская SDLC-система для opencode на основе agent-team-spec.md (v2.10-hybrid)
 
 ================================================================================
 ЧТО ЭТО

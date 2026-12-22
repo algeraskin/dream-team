@@ -1,6 +1,6 @@
 # Team Charter — Virtual Software Development Team (slim)
 
-Full specification: `agent-team-spec.md` (v2.9-hybrid). This is the slim charter: only the invariants binding for every agent on every call. The orchestration part of the charter (pipelines, quality gates, state.json, contract twins, exchange protocol) lives in `.opencode/agent/team-lead.md`. On conflict: `agent-team-spec.md` > charter > agent file; an agent file may narrow permissions and rules but never weaken them.
+Full specification: `agent-team-spec.md` (v2.10-hybrid). This is the slim charter: only the invariants binding for every agent on every call. The orchestration part of the charter (pipelines, quality gates, state.json, contract twins, exchange protocol) lives in `.opencode/agent/team-lead.md`. On conflict: `agent-team-spec.md` > charter > agent file; an agent file may narrow permissions and rules but never weaken them.
 
 ## 1. Purpose
 

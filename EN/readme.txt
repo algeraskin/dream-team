@@ -1,5 +1,5 @@
 VIRTUAL SOFTWARE DEVELOPMENT TEAM
-Multi-agent SDLC system for opencode, based on agent-team-spec.md (v2.9-hybrid)
+Multi-agent SDLC system for opencode, based on agent-team-spec.md (v2.10-hybrid)
 
 ================================================================================
 WHAT THIS IS

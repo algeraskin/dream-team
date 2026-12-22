@@ -2882,5 +2882,5 @@ Use empty arrays where there are no items.
 
 ---
 
-End of agent-team-spec v2.9-hybrid.
+End of agent-team-spec v2.10-hybrid.
 <!-- ===== end of agent-09.md ===== -->

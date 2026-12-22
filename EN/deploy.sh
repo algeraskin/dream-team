@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # deploy.sh — self-contained installer of the virtual software development
-#             team (spec v2.9-hybrid). All team files are embedded in this
+#             team (spec v2.10-hybrid). All team files are embedded in this
 #             script: copy this single file anywhere and run it — no source
 #             directory is needed.
 #
@@ -3207,7 +3207,7 @@ DEPLOY_EOF_.opencode_skill_testing-protocol_SKILL.md
 write_file "$DST/AGENTS.md" <<'DEPLOY_EOF_AGENTS.md'
 # Team Charter — Virtual Software Development Team (slim)
 
-Full specification: `agent-team-spec.md` (v2.9-hybrid). This is the slim charter: only the invariants binding for every agent on every call. The orchestration part of the charter (pipelines, quality gates, state.json, contract twins, exchange protocol) lives in `.opencode/agent/team-lead.md`. On conflict: `agent-team-spec.md` > charter > agent file; an agent file may narrow permissions and rules but never weaken them.
+Full specification: `agent-team-spec.md` (v2.10-hybrid). This is the slim charter: only the invariants binding for every agent on every call. The orchestration part of the charter (pipelines, quality gates, state.json, contract twins, exchange protocol) lives in `.opencode/agent/team-lead.md`. On conflict: `agent-team-spec.md` > charter > agent file; an agent file may narrow permissions and rules but never weaken them.
 
 ## 1. Purpose
 
@@ -6220,13 +6220,13 @@ Use empty arrays where there are no items.
 
 ---
 
-End of agent-team-spec v2.9-hybrid.
+End of agent-team-spec v2.10-hybrid.
 <!-- ===== end of agent-09.md ===== -->
 DEPLOY_EOF_agent-team-spec.md
 
 write_file "$DST/readme.txt" <<'DEPLOY_EOF_readme.txt'
 VIRTUAL SOFTWARE DEVELOPMENT TEAM
-Multi-agent SDLC system for opencode, based on agent-team-spec.md (v2.9-hybrid)
+Multi-agent SDLC system for opencode, based on agent-team-spec.md (v2.10-hybrid)
 
 ================================================================================
 WHAT THIS IS
